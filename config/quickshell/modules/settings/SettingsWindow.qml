@@ -15,7 +15,7 @@ FloatingWindow {
     readonly property var category: Preferences.categories.find(c => c.id === Settings.category)
         ?? Preferences.categories[0]
 
-    title: "Configurações do shell"
+    title: Settings.windowTitle
     implicitWidth: 900
     implicitHeight: 620
     minimumSize: Qt.size(720, 460)
@@ -79,7 +79,7 @@ FloatingWindow {
                         height: 40
                         radius: Theme.radius_s
                         color: current ? Theme.surface0
-                            : entryMouse.containsMouse ? Theme.baseHover : "transparent"
+                            : entryMouse.containsMouse ? Theme.baseHover : Theme.alpha(Theme.baseHover, 0)
 
                         Behavior on color { ColorAnimation { duration: Config.ui_color_ms } }
 
@@ -203,7 +203,7 @@ FloatingWindow {
                 }
 
                 Repeater {
-                    model: root.category.sections
+                    model: root.category.sections.filter(section => !section.hidden)
 
                     delegate: Column {
                         id: section
@@ -281,7 +281,7 @@ FloatingWindow {
                     width: resetLabel.implicitWidth + 28
                     height: 34
                     radius: Theme.radius_s
-                    color: resetMouse.containsMouse ? Theme.surface0 : "transparent"
+                    color: resetMouse.containsMouse ? Theme.surface0 : Theme.alpha(Theme.surface0, 0)
                     border.width: 1
                     border.color: Theme.outline
 

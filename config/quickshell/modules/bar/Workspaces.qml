@@ -96,10 +96,16 @@ Row {
         delegate: Button {
             required property var modelData
 
-            height: 22
-            leftPadding: 5
-            rightPadding: 5
-            fontSize: 14
+            // Quadrado, com o rótulo centralizado; medidas do estilo escolhido.
+            height: Config.workspaces_style.button
+            width: height
+            leftPadding: 0
+            rightPadding: 0
+            fontSize: Config.workspaces_style.size
+            fontFamily: Config.workspaces_style.font
+            centerByInk: Config.workspaces_style.centerByInk
+            labelOffsetX: Config.workspaces_style.offsetX
+            labelOffsetY: Config.workspaces_style.offsetY
 
             text: root.labels[modelData.id] ?? String(modelData.id)
             // Workspaces sem janelas ficam esmaecidas.

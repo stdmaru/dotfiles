@@ -87,7 +87,7 @@ Item {
             height: 26
             radius: width / 2
             visible: !row.isDefault && row.active
-            color: resetMouse.containsMouse ? Theme.surface0 : "transparent"
+            color: resetMouse.containsMouse ? Theme.surface0 : Theme.alpha(Theme.surface0, 0)
 
             Text {
                 anchors.centerIn: parent
@@ -193,6 +193,7 @@ Item {
             rightPadding: 10
             text: row.value ?? ""
             placeholderText: row.setting.placeholder ?? ""
+            echoMode: row.setting.secret && !field.activeFocus ? TextInput.Password : TextInput.Normal
             placeholderTextColor: Theme.overlay0
             color: Theme.text
             selectionColor: Theme.surface2

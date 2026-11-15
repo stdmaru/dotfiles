@@ -363,7 +363,7 @@ PanelWindow {
         opacity: root.panelProgress
         visible: panel.height > height + 24
         color: settingsMouse.pressed ? Theme.surface1
-            : settingsMouse.containsMouse ? Theme.surface0 : "transparent"
+            : settingsMouse.containsMouse ? Theme.surface0 : Theme.alpha(Theme.surface0, 0)
 
         Behavior on color { ColorAnimation { duration: 120 } }
 

@@ -32,10 +32,17 @@ Singleton {
     readonly property QtObject appearance: QtObject {
         // Id de um tema de Themes.qml.
         property string theme: Themes.defaultId
+        // Leva o modo claro/escuro do tema aos aplicativos (GTK, Qt/KDE,
+        // navegadores); veja scripts/system-theme.sh.
+        property bool syncSystem: true
+        // Esquemas de cores do KDE usados em cada modo. Vazio = o último
+        // usado naquele modo (ou BreezeDark/BreezeLight).
+        property string systemSchemeDark: ""
+        property string systemSchemeLight: ""
         // Sombra projetada pelas bordas da interface (moldura, barra e
         // painéis) sobre a área das janelas.
         property bool shadows: false
-        property int shadowOpacity: 70
+        property int shadowOpacity: 75
         property int shadowSize: 16
     }
 
@@ -97,17 +104,34 @@ Singleton {
         property int popupWidth: 470
     }
 
+    readonly property QtObject weather: QtObject {
+        // Id de um serviço de Weather.providers.
+        property string provider: "openweathermap"
+        property string apiKey: ""
+        // "manual" (cidade escolhida na busca) ou "auto" (aproximada pelo IP).
+        property string locationMode: "manual"
+        // Local em uso. No modo automático é o último detectado.
+        property string locationName: ""
+        property string locationState: ""
+        property string locationCountry: ""
+        property real latitude: 0
+        property real longitude: 0
+        property string language: "pt_br"
+    }
+
     readonly property var groups: ({
         user: root.user,
         appearance: root.appearance,
         bar: root.bar,
         behavior: root.behavior,
         lock: root.lock,
-        notifications: root.notifications
+        notifications: root.notifications,
+        weather: root.weather
     })
 
     // Esquema exibido pela janela de configurações. Tipos: "bool", "int",
-    // "choice", "text" e "theme" (um tema de Themes.qml). `enabledWhen` e `visibleWhen` nomeiam uma chave
+    // "number", "choice", "text" e "theme" (um tema de Themes.qml). Texto com
+    // `secret` é mascarado; seções com `hidden` só existem no arquivo. `enabledWhen` e `visibleWhen` nomeiam uma chave
     // booleana da mesma categoria; `optionsFrom: "screens"` lista os monitores.
     readonly property var categories: [
         {
@@ -148,6 +172,19 @@ Singleton {
                     settings: [
                         { key: "theme", type: "theme", label: "Tema de cores",
                           description: "A troca é animada e vale na hora para todos os monitores." }
+                    ]
+                },
+                {
+                    title: "Aplicativos",
+                    settings: [
+                        { key: "syncSystem", type: "bool", label: "Seguir o tema",
+                          description: "Aplicativos GTK e Qt/KDE (Dolphin), Firefox e outros navegadores ficam claros ou escuros junto com o tema." },
+                        { key: "systemSchemeDark", type: "text", label: "Esquema escuro",
+                          description: "Esquema de cores do KDE para temas escuros. Vazio usa o último escolhido (ou BreezeDark).",
+                          placeholder: "Automático", enabledWhen: "syncSystem" },
+                        { key: "systemSchemeLight", type: "text", label: "Esquema claro",
+                          description: "Esquema de cores do KDE para temas claros. Vazio usa o último escolhido (ou BreezeLight).",
+                          placeholder: "Automático", enabledWhen: "syncSystem" }
                     ]
                 },
                 {
@@ -310,6 +347,50 @@ Singleton {
                     ]
                 }
             ]
+        },
+        {
+            id: "weather",
+            label: "Clima",
+            glyph: "\uf0c2",
+            description: "Serviço e local da previsão. Para buscar uma cidade, use o assistente na bandeja do clima.",
+            sections: [
+                {
+                    title: "Serviço",
+                    settings: [
+                        // Espelha Weather.providers (config não importa controllers).
+                        { key: "provider", type: "choice", label: "Serviço de clima",
+                          options: [
+                              { value: "openweathermap", label: "OpenWeatherMap" }
+                          ] },
+                        { key: "apiKey", type: "text", secret: true, label: "Chave da API",
+                          description: "Fica só em userdata/preferences.json, fora do git.",
+                          placeholder: "Não definida" }
+                    ]
+                },
+                {
+                    title: "Local",
+                    settings: [
+                        { key: "locationMode", type: "choice", label: "Localização",
+                          description: "Automática usa a posição aproximada do seu IP (ipinfo.io).",
+                          options: [
+                              { value: "manual", label: "Cidade" },
+                              { value: "auto", label: "Automática" }
+                          ] }
+                    ]
+                },
+                {
+                    title: "Local escolhido",
+                    hidden: true,
+                    settings: [
+                        { key: "locationName", type: "text" },
+                        { key: "locationState", type: "text" },
+                        { key: "locationCountry", type: "text" },
+                        { key: "latitude", type: "number", min: -90, max: 90 },
+                        { key: "longitude", type: "number", min: -180, max: 180 },
+                        { key: "language", type: "text" }
+                    ]
+                }
+            ]
         }
     ]
 
@@ -363,6 +444,12 @@ Singleton {
             if (value === null || value === "" || !Number.isFinite(number))
                 return fallback
             return Math.max(setting.min, Math.min(setting.max, Math.round(number)))
+        }
+        case "number": {
+            const number = Number(value)
+            if (value === null || value === "" || typeof value === "boolean" || !Number.isFinite(number))
+                return fallback
+            return Math.max(setting.min ?? -Infinity, Math.min(setting.max ?? Infinity, number))
         }
         case "choice":
             if (typeof value !== "string")
@@ -429,6 +516,12 @@ Singleton {
             else if (typeof lockData.showWorkspace === "boolean")
                 lockData.hideWorkspace = !lockData.showWorkspace
             // Grava já com o nome novo.
+            rewrite = true
+        }
+
+        // Tema renomeado: "amethyst" passou a se chamar "onyx".
+        if (data.appearance?.theme === "amethyst") {
+            data.appearance.theme = "onyx"
             rewrite = true
         }
 

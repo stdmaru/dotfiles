@@ -6,13 +6,128 @@ import qs.components.common as Common
 import QtQuick
 import QtQuick.Controls
 
-// Painel que desce da barra: histórico de notificações à esquerda e
-// calendário, clima e mídia à direita.
+// Painel que desce da barra, com duas páginas lado a lado: clima à esquerda
+// e, à direita, o histórico de notificações com calendário, clima e mídia.
+// Cada página tem o próprio tamanho; na troca, o painel cresce ou encolhe
+// enquanto o conteúdo desliza para o lado da página nova.
 Item {
     id: root
 
     // Barra da qual o painel brota.
     required property Item attachedBar
+    // Botão da barra de cada página ({ weather: item, notifications: item }).
+    // Com o painel aberto, um clique neles troca de página em vez de fechar.
+    property var pageButtons: ({})
+
+    readonly property var pageOrder: ["weather", "notifications"]
+    // Página na tela e a que está saindo durante a troca. Sem binding com
+    // Notifications.trayPage: showPage() precisa ver a página antiga para
+    // animar a troca.
+    property string shownPage: "notifications"
+    property string previousPage: ""
+    property real pageProgress: 1
+
+    readonly property real maxWidth: root.width - 24
+    readonly property real maxHeight: root.height - root.attachedBar.barBottom - 24
+    readonly property real notificationsWidth: Math.min(Config.notification_panel_max_width, maxWidth)
+    readonly property real notificationsHeight: Math.min(Config.notification_panel_height, maxHeight)
+    readonly property real weatherWidth: Math.min(Config.weather_panel_width, maxWidth)
+    readonly property real weatherHeight: Math.min(weatherPage.implicitHeight
+        + Config.notification_panel_inset * 2, maxHeight)
+    readonly property real pageWidth: shownPage === "weather" ? weatherWidth : notificationsWidth
+    readonly property real pageHeight: shownPage === "weather" ? weatherHeight : notificationsHeight
+    // Tamanho do painel aberto. Fechado, acompanha a página na hora; aberto,
+    // resizeAnimation leva até o tamanho novo.
+    property real panelWidth: 0
+    property real panelHeight: 0
+    // Troca de página: largura e altura juntas numa curva que desacelera
+    // longamente, sem ultrapassar (a "emphasized decelerate" do Material 3).
+    readonly property int morphMs: 450
+    readonly property var morphCurve: [0.05, 0.7, 0.1, 1, 1, 1]
+
+    onPageWidthChanged: Qt.callLater(root.resize)
+    onPageHeightChanged: Qt.callLater(root.resize)
+    onVisibleChanged: if (!visible) resize()
+
+    function resize(): void {
+        if (!visible) {
+            resizeAnimation.stop()
+            panelWidth = pageWidth
+            panelHeight = pageHeight
+            return
+        }
+        if (panelWidth === pageWidth && panelHeight === pageHeight)
+            return
+        resizeAnimation.stop()
+        widthAnimation.to = pageWidth
+        heightAnimation.to = pageHeight
+        resizeAnimation.start()
+    }
+
+    ParallelAnimation {
+        id: resizeAnimation
+
+        NumberAnimation {
+            id: widthAnimation
+            target: root
+            property: "panelWidth"
+            duration: root.morphMs
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: root.morphCurve
+        }
+
+        NumberAnimation {
+            id: heightAnimation
+            target: root
+            property: "panelHeight"
+            duration: root.morphMs
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: root.morphCurve
+        }
+    }
+
+    // Tempo linear da troca; pageOpacity recorta dele as janelas do fade.
+    NumberAnimation {
+        id: pageAnimation
+        target: root
+        property: "pageProgress"
+        from: 0
+        to: 1
+        duration: root.morphMs
+        onFinished: root.previousPage = ""
+    }
+
+    // Fechado, a página só muda; aberto, a troca é animada.
+    function showPage(page: string): void {
+        if (page === shownPage)
+            return
+        if (!visible) {
+            previousPage = ""
+            pageProgress = 1
+            shownPage = page
+            return
+        }
+        pageAnimation.stop()
+        previousPage = shownPage
+        shownPage = page
+        pageProgress = 0
+        pageAnimation.start()
+    }
+
+    // Crossfade rápido com o conteúdo parado, centrado no painel: a página
+    // antiga some nos primeiros 30% e a nova aparece entre 20% e 65%, quando
+    // o painel já está perto do tamanho final.
+    function pageOpacity(page: string): real {
+        let t
+        if (page === shownPage)
+            t = previousPage !== "" ? (pageProgress - 0.2) / 0.45 : 1
+        else if (page === previousPage)
+            t = 1 - pageProgress / 0.3
+        else
+            return 0
+        t = Math.max(0, Math.min(1, t))
+        return t * t * (3 - 2 * t)
+    }
 
     readonly property bool historyEmptyOrLeaving: {
         for (let i = 0; i < Notifications.tray.count; ++i) {
@@ -39,15 +154,85 @@ Item {
             if (Notifications.trayOpen)
                 calendarCard.resetToToday()
         }
+        function onTrayPageChanged(): void { root.showPage(Notifications.trayPage) }
     }
 
-    // Qualquer clique fora do painel (inclusive na barra) o fecha. Fica abaixo
-    // da superfície do painel, cujos controles continuam clicáveis.
+    Component.onCompleted: {
+        shownPage = Notifications.trayPage
+        resize()
+    }
+
+    // Qualquer clique fora do painel (inclusive na barra) o fecha, exceto nos
+    // botões das páginas, que trocam de página. Fica abaixo da superfície do
+    // painel, cujos controles continuam clicáveis.
     MouseArea {
+        id: outside
         anchors.fill: parent
         visible: Notifications.trayOpen
         acceptedButtons: Qt.LeftButton | Qt.RightButton
-        onClicked: Notifications.trayOpen = false
+        onClicked: mouse => {
+            if (mouse.button === Qt.LeftButton) {
+                for (const page in root.pageButtons) {
+                    const button = root.pageButtons[page]
+                    if (button && button.visible
+                            && button.contains(button.mapFromItem(outside, mouse.x, mouse.y))) {
+                        Notifications.toggleTray(page)
+                        return
+                    }
+                }
+            }
+            Notifications.trayOpen = false
+        }
+    }
+
+    // Retângulo dos botões das páginas, nas coordenadas da bandeja. Lê as
+    // geometrias de que depende para recalcular quando o texto deles muda.
+    readonly property rect pageButtonsRect: {
+        if (!visible)
+            return Qt.rect(0, 0, 0, 0)
+        let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity
+        for (const page in pageButtons) {
+            const button = pageButtons[page]
+            if (!button || !button.visible)
+                continue
+            void [button.x, button.width, button.height, button.parent?.x, button.parent?.width, root.width]
+            const topLeft = button.mapToItem(root, 0, 0)
+            left = Math.min(left, topLeft.x)
+            top = Math.min(top, topLeft.y)
+            right = Math.max(right, topLeft.x + button.width)
+            bottom = Math.max(bottom, topLeft.y + button.height)
+        }
+        return left === Infinity ? Qt.rect(0, 0, 0, 0) : Qt.rect(left, top, right - left, bottom - top)
+    }
+
+    // Seguram o hover em volta dos botões das páginas: o resto da barra não
+    // reage por baixo da bandeja, mas clima e relógio continuam respondendo
+    // ao mouse. Não aceitam clique, que segue para a área de fora.
+    Item {
+        anchors.fill: parent
+        visible: Notifications.trayOpen
+
+        Repeater {
+            model: {
+                const hole = root.pageButtonsRect
+                return [
+                    Qt.rect(0, 0, hole.x, root.height),
+                    Qt.rect(hole.x + hole.width, 0, root.width - hole.x - hole.width, root.height),
+                    Qt.rect(hole.x, 0, hole.width, hole.y),
+                    Qt.rect(hole.x, hole.y + hole.height, hole.width, root.height - hole.y - hole.height)
+                ]
+            }
+
+            delegate: MouseArea {
+                required property rect modelData
+                x: modelData.x
+                y: modelData.y
+                width: modelData.width
+                height: modelData.height
+                hoverEnabled: true
+                acceptedButtons: Qt.NoButton
+            }
+        }
     }
 
     Common.DockSilhouette {
@@ -60,13 +245,10 @@ Item {
     Rectangle {
         id: background
 
-        readonly property real targetWidth: Math.min(Config.notification_panel_max_width, root.width - 24)
-        readonly property real targetHeight: Math.min(Config.notification_panel_height, root.height - background.y - 24)
-
-        x: (root.width - width) / 2
+        x: Math.round((root.width - width) / 2)
         y: root.attachedBar.barBottom
-        width: targetWidth
-        height: targetHeight * Math.max(0, root.expansionProgress)
+        width: root.panelWidth
+        height: root.panelHeight * Math.max(0, root.expansionProgress)
         // Só recorta o conteúdo; o fundo é a silhueta desenhada atrás.
         color: "transparent"
         clip: true
@@ -79,18 +261,30 @@ Item {
             acceptedButtons: Qt.LeftButton | Qt.RightButton
         }
 
+        // Cada página mantém o tamanho final enquanto o painel recortado
+        // cresce ou muda de tamanho, para que nada reflua no meio da animação;
+        // ela fica centrada no painel e desliza na troca.
+        WeatherPage {
+            id: weatherPage
+            width: Math.max(0, root.weatherWidth - Config.notification_panel_inset * 2)
+            height: implicitHeight
+            x: Math.round((background.width - width) / 2)
+            y: Config.notification_panel_inset
+            opacity: root.expansionProgress * root.pageOpacity("weather")
+            visible: opacity > 0
+        }
+
         Item {
             id: panelContent
-            // O conteúdo mantém o tamanho final enquanto o painel recortado
-            // cresce, para que nada reflua no meio da animação.
             readonly property real gap: 15
             readonly property real weightSum: Config.notification_panel_left_weight
                 + Config.notification_panel_right_weight
-            width: Math.max(0, background.targetWidth - Config.notification_panel_inset * 2)
-            height: Math.max(0, background.targetHeight - Config.notification_panel_inset * 2)
-            x: Config.notification_panel_inset
+            width: Math.max(0, root.notificationsWidth - Config.notification_panel_inset * 2)
+            height: Math.max(0, root.notificationsHeight - Config.notification_panel_inset * 2)
+            x: Math.round((background.width - width) / 2)
             y: Config.notification_panel_inset
-            opacity: root.expansionProgress
+            opacity: root.expansionProgress * root.pageOpacity("notifications")
+            visible: opacity > 0
 
             Item {
                 id: notificationsPane

@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 
+import qs.components.common
 import qs.config
 import qs.controllers
 import Qt5Compat.GraphicalEffects
@@ -189,11 +190,10 @@ Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: 8
 
-            Text {
-                width: 24
-                height: 24
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
+            CenteredGlyph {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 26
+                height: 26
                 text: "\uf048"
                 font.family: Theme.font_nerd
                 font.pixelSize: 24
@@ -221,6 +221,7 @@ Rectangle {
 
             Rectangle {
                 id: playButton
+                anchors.verticalCenter: parent.verticalCenter
                 width: 26
                 height: 26
                 radius: 13
@@ -236,11 +237,13 @@ Rectangle {
                     NumberAnimation { duration: playArea.pressed ? Config.ui_press_ms : Config.ui_hover_ms; easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_fast_effect_curve }
                 }
 
-                Text {
-                    anchors.centerIn: parent
+                CenteredGlyph {
+                    anchors.fill: parent
                     text: root.activePlayer?.isPlaying ? "\uf04c" : "\uf04b"
+                    // O triângulo parece à esquerda quando centrado exato.
+                    offsetX: root.activePlayer?.isPlaying ? 0 : 1
                     font.family: Theme.font_nerd
-                    font.pixelSize: 22
+                    font.pixelSize: 15
                     color: root.activePlayer?.canTogglePlaying ? Theme.crust : Theme.surface2
                 }
 
@@ -254,11 +257,10 @@ Rectangle {
                 }
             }
 
-            Text {
-                width: 24
-                height: 24
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
+            CenteredGlyph {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 26
+                height: 26
                 text: "\uf051"
                 font.family: Theme.font_nerd
                 font.pixelSize: 24

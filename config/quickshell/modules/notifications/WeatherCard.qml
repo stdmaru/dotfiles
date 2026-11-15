@@ -1,10 +1,11 @@
 pragma ComponentBehavior: Bound
 
 import qs.config
+import qs.components.common
 import qs.controllers
 import QtQuick
 
-// Condição atual e previsão de cinco dias; abre a previsão no navegador.
+// Condição atual e previsão de cinco dias; abre a página de clima da bandeja.
 Rectangle {
     id: root
 
@@ -31,7 +32,7 @@ Rectangle {
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        onClicked: Weather.openInBrowser()
+        onClicked: Notifications.trayPage = "weather"
     }
 
     function capitalized(text: string): string {
@@ -74,7 +75,7 @@ Rectangle {
                 font.family: Theme.font_ui
                 font.pixelSize: 10
                 color: Theme.overlay1
-                text: Weather.hasData ? `${Weather.region}, ${Weather.state}` : ""
+                text: Weather.hasData ? Weather.placeLabel({ name: Weather.region, state: Weather.state }) : ""
             }
         }
 
@@ -87,19 +88,15 @@ Rectangle {
             width: parent.width
             height: 44
 
-            Text {
+            WeatherIcon {
                 id: currentGlyph
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
-                // Caixa fixa; o tamanho do ícone vem só do pixelSize.
                 width: 44
                 height: 44
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
-                font.family: Theme.font_nerd
-                font.pixelSize: 48
-                color: Theme.sky
-                text: Weather.hasData ? Weather.glyph : "\ue226"
+                condition: Weather.hasData ? Weather.condition : "cloudy"
+                isDay: Weather.isDay
+                opacity: Weather.hasData ? 1 : 0.5
             }
 
             Column {
@@ -125,7 +122,8 @@ Rectangle {
                     font.family: Theme.font_ui
                     font.pixelSize: 11
                     color: Theme.subtext0
-                    text: Weather.hasData ? root.capitalized(Weather.description) : "Carregando clima…"
+                    text: Weather.hasData ? root.capitalized(Weather.description)
+                        : Weather.configured ? "Carregando clima…" : "Toque para configurar o clima"
                 }
             }
 
@@ -193,16 +191,11 @@ Rectangle {
                         text: root.forecastDayName(day.modelData, day.index)
                     }
 
-                    Text {
+                    WeatherIcon {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        font.family: Theme.font_nerd
-                        // Os ícones de clima ocupam pouco do quadro da
-                        // fonte; a linha fica curta para não sobrar espaço.
+                        width: 24
                         height: 24
-                        verticalAlignment: Text.AlignVCenter
-                        font.pixelSize: 34
-                        color: Theme.sky
-                        text: day.modelData.glyph
+                        condition: day.modelData.condition ?? "cloudy"
                     }
 
                     Row {

@@ -256,7 +256,7 @@ PanelWindow {
                 anchors.fill: parent
                 radius: Theme.radius_s
                 color: root.selectedIndex === appRow.index ? Theme.surface0
-                  : mouse.containsMouse ? Theme.baseHover : "transparent"
+                  : mouse.containsMouse ? Theme.baseHover : Theme.alpha(Theme.baseHover, 0)
               }
 
               Row {

@@ -45,7 +45,7 @@ Row {
                 layer.effect: ShaderEffect {
                     property real amount: root.recolor
                     property color inkColor: Theme.textStrong
-                    fragmentShader: Quickshell.shellPath("shaders/trayicon-symbolic.frag.qsb")
+                    fragmentShader: Quickshell.shellPath("shaders/trayicon-adaptive.frag.qsb")
                 }
             }
 

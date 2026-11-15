@@ -258,7 +258,7 @@ Column {
                     width: 34
                     height: 34
                     radius: Theme.radius_s
-                    color: Pipewire.defaultAudioSink === modelData ? Theme.blue : outputMouse.containsMouse ? Theme.surface0 : "transparent"
+                    color: Pipewire.defaultAudioSink === modelData ? Theme.blue : outputMouse.containsMouse ? Theme.surface0 : Theme.alpha(Theme.surface0, 0)
                     Text {
                         anchors.centerIn: parent
                         text: Pipewire.defaultAudioSink === modelData ? "\uf00c" : "\uf028"

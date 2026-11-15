@@ -1,3 +1,9 @@
+[general]
+# Cores do modo claro/escuro atual; o quickshell troca este arquivo junto com
+# o tema (veja themes/). O Alacritty recarrega sozinho.
+import = ["~/.config/alacritty/theme.toml"]
+live_config_reload = true
+
 [window]
 opacity = 0.95
 padding = { x = 4, y = 4 }

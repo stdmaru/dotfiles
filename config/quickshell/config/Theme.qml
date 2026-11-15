@@ -1,6 +1,7 @@
 pragma Singleton
 
 import Quickshell
+import Quickshell.Io
 import QtQuick
 
 // Paleta e tipografia compartilhadas por todo o shell. As cores vêm do tema
@@ -69,6 +70,40 @@ Singleton {
         }
     }
 
+    // Modo claro/escuro do resto do sistema (scripts/system-theme.sh). Espera
+    // um pouco para não rodar a cada passo de quem percorre os temas.
+    readonly property string systemMode: root.dark ? "dark" : "light"
+    readonly property string systemScheme: root.dark
+        ? Preferences.appearance.systemSchemeDark.trim()
+        : Preferences.appearance.systemSchemeLight.trim()
+    readonly property string systemRequest: Preferences.appearance.syncSystem
+        ? root.systemMode + "\n" + root.systemScheme : ""
+    onSystemRequestChanged: systemSync.restart()
+
+    Timer {
+        id: systemSync
+        interval: 800
+        running: true
+        onTriggered: {
+            if (!root.systemRequest)
+                return
+            if (systemApply.running) {
+                systemSync.restart()
+                return
+            }
+            systemApply.command = ["sh", Quickshell.shellPath("scripts/system-theme.sh"),
+                                   root.systemMode, root.systemScheme]
+            systemApply.running = true
+        }
+    }
+
+    Process {
+        id: systemApply
+        stderr: StdioCollector {
+            onStreamFinished: if (text.trim()) console.warn("system-theme.sh:", text.trim())
+        }
+    }
+
     NumberAnimation {
         id: transition
         target: root
@@ -129,5 +164,8 @@ Singleton {
     readonly property string font_ui: "Cantarell"
     readonly property string font_display: "Cantarell Extra Bold"
     readonly property string font_nerd: "JetBrainsMono Nerd Font Mono"
+    // Ícones da Nerd Font no tamanho natural (a Mono os encolhe para caber
+    // numa célula).
+    readonly property string font_nerd_propo: "JetBrainsMono Nerd Font Propo"
     readonly property string font_awesome: "Font Awesome 7 Free"
 }

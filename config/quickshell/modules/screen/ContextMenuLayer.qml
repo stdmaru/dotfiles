@@ -112,7 +112,7 @@ PanelWindow {
               radius: Theme.radius_s
               color: !enabledItem ? "transparent"
                 : itemArea.pressed ? Theme.surface1
-                : itemArea.containsMouse ? Theme.surface0 : "transparent"
+                : itemArea.containsMouse ? Theme.surface0 : Theme.alpha(Theme.surface0, 0)
 
               Behavior on color { ColorAnimation { duration: 100 } }
 

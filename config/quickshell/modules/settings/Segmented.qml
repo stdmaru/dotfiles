@@ -37,7 +37,7 @@ Rectangle {
                 height: row.height
                 radius: Theme.radius_s - 2
                 color: current ? Theme.surface2
-                    : optionMouse.containsMouse ? Theme.surface1 : "transparent"
+                    : optionMouse.containsMouse ? Theme.surface1 : Theme.alpha(Theme.surface1, 0)
 
                 Behavior on color { ColorAnimation { duration: Config.ui_color_ms } }
 

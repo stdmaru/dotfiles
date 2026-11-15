@@ -12,7 +12,7 @@ Rectangle {
     property var selectedDate: new Date()
     property int slideDirection: -1
     property int monthOffset: 0
-    readonly property var weekdays: ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
+    readonly property var weekdays: ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"]
     readonly property var monthNames: ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"]
     readonly property real dayCellWidth: (calendarGrid.width - 6 * calendarGrid.spacing) / 7
     // Reavaliado a cada hora para que "hoje" acompanhe a virada do dia.
@@ -20,7 +20,8 @@ Rectangle {
     readonly property var days: {
         const year = calendarMonth.getFullYear()
         const month = calendarMonth.getMonth()
-        const firstWeekday = (new Date(year, month, 1).getDay() + 6) % 7
+        // Semana começa no domingo (getDay() já é 0 = domingo).
+        const firstWeekday = new Date(year, month, 1).getDay()
 
         return Array.from({ length: 42 }, (_, index) => {
             const date = new Date(year, month, index - firstWeekday + 1)
@@ -230,7 +231,7 @@ Rectangle {
                             : dayArea.pressed ? Theme.surface1
                             : dayArea.containsMouse ? Theme.surface0Hover
                             : modelData.isToday ? Theme.surface0
-                            : "transparent"
+                            : Theme.alpha(Theme.surface0Hover, 0)
                         scale: dayArea.pressed ? 0.92 : dayArea.containsMouse ? 1.06 : 1
 
                         Behavior on color {

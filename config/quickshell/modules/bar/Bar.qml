@@ -17,6 +17,10 @@ Rectangle {
   property bool systemTrayCollapsed: false
   property real systemTrayProgress: systemTrayCollapsed ? 0 : 1
   readonly property real barBottom: Config.bar_bottom
+  // Botões que abrem a bandeja em cada página.
+  readonly property Item weatherButton: btn
+  readonly property Item clockButton: dateButton
+  readonly property Item resourcesButton: systemResources.button
 
   anchors {
     top: parent.top
@@ -183,16 +187,29 @@ Rectangle {
             id: btn
             height: mainRect.height - 6
             tooltip: (Weather.hasData) ? `${Weather.region}, ${Weather.state} - ${Weather.country}\nSensação Térmica — ${Weather.tempFeelsLike}${Config.temperature_metric}\n▲ ${Weather.tempMax}${Config.temperature_metric} ▼ ${Weather.tempMin}${Config.temperature_metric}\n\n${Weather.description}` : ""
-            onClicked: Weather.openInBrowser()
+            active: Notifications.trayOpen && Notifications.trayPage === "weather"
+            onClicked: Notifications.toggleTray("weather")
 
             contentItem: Row {
               spacing: 10
 
+              // Na cor da barra.
+              WeatherIcon {
+                visible: Weather.hasData
+                anchors.verticalCenter: parent.verticalCenter
+                width: 26
+                height: 26
+                condition: Weather.condition
+                isDay: Weather.isDay
+                tint: btn.active ? Theme.textStrong : Theme.barText
+              }
+
               Label {
+                visible: !Weather.hasData
                 font.family: Theme.font_nerd
                 font.pixelSize: 28
                 color: btn.active ? Theme.textStrong : Theme.barText
-                text: (Weather.hasData) ? `${Weather.glyph}` : "\ue347"
+                text: "\ue347"
               }
 
               Label {
@@ -206,15 +223,16 @@ Rectangle {
           
           // Data e hora; abre o painel de notificações
           Button {
+            id: dateButton
             height: mainRect.height - 6
-            active: Notifications.trayOpen
+            active: Notifications.trayOpen && Notifications.trayPage === "notifications"
             text: {
               const months = ["jan", "fev", "mar", "abr", "mai", "jun",
                               "jul", "ago", "set", "out", "nov", "dez"]
               const now = clock.date
               return `${Qt.formatDateTime(now, "dd")} de ${months[now.getMonth()]} ${Qt.formatDateTime(now, "HH:mm")}`
             }
-            onClicked: Notifications.trayOpen = !Notifications.trayOpen
+            onClicked: Notifications.toggleTray("notifications")
           }
         }
       }
@@ -233,7 +251,9 @@ Rectangle {
           height: mainRect.height - 6
           spacing: 3
           
-          SystemResources{}
+          SystemResources {
+            id: systemResources
+          }
 
           Item {
             id: systemTrayClip

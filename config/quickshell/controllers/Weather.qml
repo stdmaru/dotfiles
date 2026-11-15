@@ -1,18 +1,23 @@
 pragma Singleton
 
+import qs.config
 import qs.controllers
+import qs.controllers.weather
 import Quickshell
 import Quickshell.Io
 import QtQuick
 
-// Clima via OpenWeatherMap, com cache em disco para respeitar a cota da API.
-// Configuração por variáveis de ambiente: _SHELL_WEATHER_API_KEY,
-// _SHELL_WEATHER_LOCATION e _SHELL_WEATHER_LANG.
+// Clima com cache em disco para respeitar a cota da API. Serviço, chave e
+// local ficam em Preferences.weather (definidos pelo assistente da bandeja,
+// veja WeatherSetup). Cada serviço implementa o contrato de WeatherProvider.
 Singleton {
     id: root
 
     property bool hasData: false
-    property string glyph: "\ue226"
+    property string glyph: ""
+    // Condição para WeatherIcon (veja WeatherProvider) e se é dia no local.
+    property string condition: "cloudy"
+    property bool isDay: true
     property double tempCurrent: 0
     property double tempMin: 0
     property double tempMax: 0
@@ -21,24 +26,82 @@ Singleton {
     property string region: ""
     property string state: ""
     property string country: ""
+    // Hoje + 4: { date, min, max, glyph, description }.
     property var forecast: []
+    // Próximas entradas de 3 em 3 horas: { time, glyph, temp, pop }.
+    property var hourly: []
+    property int humidity: 0
+    property int windSpeed: 0          // km/h
+    property string windDirection: ""
+    property int pressure: 0           // hPa
+    property real visibility: 0        // km
+    property int cloudiness: 0         // %
+    property string sunrise: ""
+    property string sunset: ""
+    property string updatedAt: ""
+    // Último erro da leitura (vazio quando deu certo).
+    property string lastError: ""
 
-    readonly property int forecastIntervalMin: 6 * 60     // Previsão: a cada 6h
-    readonly property int conditionIntervalMin: 60        // Condição atual: a cada 1h
+    // Serviços disponíveis; o primeiro é o padrão.
+    readonly property list<WeatherProvider> providers: [
+        OpenWeatherMap {}
+    ]
+
+    readonly property QtObject prefs: Preferences.weather
+    readonly property WeatherProvider provider: providerById(prefs.provider) ?? providers[0]
+    readonly property bool hasApiKey: !provider.needsApiKey || prefs.apiKey.trim() !== ""
+    readonly property bool hasLocation: prefs.locationMode === "auto"
+        || (prefs.locationName !== "" && (prefs.latitude !== 0 || prefs.longitude !== 0))
+    readonly property bool configured: hasApiKey && hasLocation
+    // Muda quando o que é lido muda; reinicia a leitura e invalida o cache.
+    readonly property string sourceKey: [provider.key, prefs.apiKey, prefs.locationMode,
+        prefs.latitude.toFixed(3), prefs.longitude.toFixed(3), prefs.language].join("|")
+
     readonly property string cacheDir: Quickshell.shellDir + "/userdata/.cache/weather"
-    readonly property string apiKey: Quickshell.env("_SHELL_WEATHER_API_KEY") ?? ""
-    readonly property string location: Quickshell.env("_SHELL_WEATHER_LOCATION") ?? ""
-    readonly property string language: (Quickshell.env("_SHELL_WEATHER_LANG") || "pt_br").toLowerCase()
-    readonly property bool configured: apiKey !== "" && location !== ""
-    readonly property string apiBase: "https://api.openweathermap.org"
+    // Posição automática: redetectada no máximo a cada hora.
+    readonly property int autoLocationIntervalMin: 60
 
     property bool started: false
     property bool refreshing: false
-    property var _location: null
+
+    // Atualização manual: no máximo uma requisição a cada 5 minutos, contados
+    // da última ida ao serviço (manual ou automática).
+    readonly property int manualCooldownMs: 5 * 60 * 1000
+    property real lastRequestAt: 0
+    property real now: Date.now()
+    readonly property bool coolingDown: now - lastRequestAt < manualCooldownMs
+    readonly property int cooldownRemainingSec:
+        Math.max(0, Math.ceil((lastRequestAt + manualCooldownMs - now) / 1000))
+    readonly property bool canRefresh: configured && !refreshing && !coolingDown
+    // A próxima leitura ignora o cache.
+    property bool forceNext: false
+
+    // Relógio da contagem regressiva; só anda enquanto ela dura.
+    Timer {
+        interval: 1000
+        repeat: true
+        running: root.coolingDown
+        onTriggered: root.now = Date.now()
+    }
+    property real autoLocatedAt: 0
     property var _current: null
     property var _forecast: null
 
-    FileView { id: locationFile; path: root.cacheDir + "/location.json"; blockLoading: true; printErrors: false }
+    function providerById(key: string): WeatherProvider {
+        for (const provider of root.providers) {
+            if (provider.key === key)
+                return provider
+        }
+        return null
+    }
+
+    // Texto de um local: "Cidade, Estado, País" sem partes vazias nem
+    // repetidas (ex.: cidade e estado do Rio de Janeiro).
+    function placeLabel(place: var): string {
+        return [place?.name, place?.state, place?.country]
+            .filter((part, index, parts) => part && parts.indexOf(part) === index).join(", ")
+    }
+
     FileView { id: currentFile; path: root.cacheDir + "/current.json"; blockLoading: true; printErrors: false }
     FileView { id: forecastFile; path: root.cacheDir + "/forecast.json"; blockLoading: true; printErrors: false }
 
@@ -55,23 +118,147 @@ Singleton {
         onTriggered: root.refreshWeather()
     }
 
+    // Troca de serviço, chave ou local: os dados antigos não valem mais.
+    onSourceKeyChanged: {
+        if (!root.started)
+            return
+        root.autoLocatedAt = 0
+        root.hasData = false
+        root._current = null
+        root._forecast = null
+        restartTimer.restart()
+    }
+
+    // Sem serviço ou local, o que foi lido antes não vale mais.
+    onConfiguredChanged: {
+        if (!root.configured)
+            root.hasData = false
+    }
+
+    // Agrupa as várias mudanças de uma gravação das preferências.
+    Timer {
+        id: restartTimer
+        interval: 300
+        onTriggered: {
+            root.refreshing = false
+            root.refreshWeather()
+        }
+    }
+
     function init(): void {
         if (root.started)
             return
         root.started = true
-
-        if (!root.configured) {
-            console.warn("Weather disabled: set _SHELL_WEATHER_API_KEY and _SHELL_WEATHER_LOCATION")
-            return
-        }
+        root.importLegacyEnv()
+        // A última ida ao serviço sobrevive a reinícios pelo cache.
+        const cached = readCache(currentFile)
+        if (cached.key === root.cacheKey() && cached.savedAt)
+            root.lastRequestAt = cached.savedAt
         prepareCache.running = true
     }
 
+    // Antes do assistente, chave e local vinham de variáveis de ambiente do
+    // Hyprland. Se as preferências ainda estão vazias, aproveita-as uma vez.
+    function importLegacyEnv(): void {
+        const key = Quickshell.env("_SHELL_WEATHER_API_KEY") ?? ""
+        const place = Quickshell.env("_SHELL_WEATHER_LOCATION") ?? ""
+        if (root.prefs.apiKey !== "" || root.prefs.locationName !== "" || !key || !place)
+            return
+
+        console.info("Weather: importando _SHELL_WEATHER_* para as preferências")
+        root.prefs.apiKey = key
+        root.provider.searchLocations(place, key, (results, error) => {
+            if (error || !results.length) {
+                console.warn(`Weather: não foi possível importar o local "${place}": ${error || "não encontrado"}`)
+                return
+            }
+            root.saveLocation("manual", results[0])
+        })
+    }
+
+    // Grava o local escolhido (ou detectado) nas preferências.
+    function saveLocation(mode: string, place: var): void {
+        root.prefs.locationMode = mode
+        root.prefs.locationName = place?.name ?? ""
+        root.prefs.locationState = place?.state ?? ""
+        root.prefs.locationCountry = place?.country ?? ""
+        root.prefs.latitude = Number(place?.lat ?? 0)
+        root.prefs.longitude = Number(place?.lon ?? 0)
+    }
+
+    // Posição aproximada pelo IP. done({ name, state, country, lat, lon }, erro)
+    function detectLocation(done: var): void {
+        Utils.fetch({
+            url: "https://ipinfo.io/json",
+            success: response => {
+                const coords = String(response?.loc ?? "").split(",").map(Number)
+                if (coords.length !== 2 || !coords.every(Number.isFinite)) {
+                    done(null, "O serviço não devolveu uma posição.")
+                    return
+                }
+                done({ name: response.city ?? "", state: response.region ?? "",
+                       country: response.country ?? "", lat: coords[0], lon: coords[1] }, "")
+            },
+            error: (response, status) => done(null, status === 0
+                ? "Sem conexão para detectar a posição."
+                : `Não foi possível detectar a posição (HTTP ${status}).`)
+        })
+    }
+
+    // Botão de atualizar: busca agora, sem cache, respeitando o intervalo.
+    function manualRefresh(): void {
+        root.now = Date.now()
+        if (!root.canRefresh)
+            return
+        root.forceNext = true
+        root.autoLocatedAt = 0
+        root.refreshWeather()
+    }
+
     function refreshWeather(): void {
-        if (!root.configured || root.refreshing)
+        if (!root.started || !root.configured || root.refreshing)
             return
         root.refreshing = true
-        loadLocation()
+
+        const autoStale = Date.now() > root.autoLocatedAt + root.autoLocationIntervalMin * 60 * 1000
+        if (root.prefs.locationMode !== "auto" || !autoStale) {
+            loadCurrent()
+            return
+        }
+
+        root.detectLocation((place, error) => {
+            if (place) {
+                root.autoLocatedAt = Date.now()
+                // Mudança relevante de posição muda sourceKey e reinicia a
+                // leitura com o novo local.
+                const moved = Math.abs(place.lat - root.prefs.latitude) > 0.01
+                    || Math.abs(place.lon - root.prefs.longitude) > 0.01
+                if (moved || root.prefs.locationName !== place.name) {
+                    root.saveLocation("auto", place)
+                    if (moved)
+                        return
+                }
+            } else {
+                console.warn(`Weather: ${error}`)
+            }
+            // Sem detecção: segue com o último local conhecido, se houver.
+            if (root.prefs.latitude === 0 && root.prefs.longitude === 0) {
+                root.lastError = error
+                root.refreshing = false
+                root.forceNext = false
+                return
+            }
+            loadCurrent()
+        })
+    }
+
+    function context(): var {
+        return {
+            lat: root.prefs.latitude,
+            lon: root.prefs.longitude,
+            apiKey: root.prefs.apiKey.trim(),
+            language: root.prefs.language || "pt_br"
+        }
     }
 
     function readCache(file): var {
@@ -83,11 +270,56 @@ Singleton {
         }
     }
 
+    function cacheKey(): string {
+        return [root.provider.key, root.prefs.latitude.toFixed(3),
+            root.prefs.longitude.toFixed(3), root.prefs.language].join("|")
+    }
+
     function isFresh(cache, maxAgeMin): bool {
-        return cache.cod == 200
-            && !!cache.lastUpdate
-            && Date.now() <= cache.lastUpdate + maxAgeMin * 60 * 1000
-            && cache.lastLocation?.name === root._location?.name
+        return cache.key === root.cacheKey()
+            && !!cache.savedAt
+            && Date.now() <= cache.savedAt + maxAgeMin * 60 * 1000
+    }
+
+    // Lê a condição atual ou a previsão, do cache ou do serviço.
+    function load(file, fetchFn, maxAgeMin: int, done: var): void {
+        const cached = readCache(file)
+        if (!root.forceNext && isFresh(cached, maxAgeMin)) {
+            done(cached.data, "")
+            return
+        }
+        root.lastRequestAt = root.now = Date.now()
+        fetchFn(root.context(), (response, error) => {
+            if (error) {
+                // Dados antigos do mesmo local são melhores do que nenhum.
+                done(cached.key === root.cacheKey() ? cached.data : null, error)
+                return
+            }
+            file.setText(JSON.stringify({ key: root.cacheKey(), savedAt: Date.now(), data: response }))
+            done(response, "")
+        })
+    }
+
+    function loadCurrent(): void {
+        root.load(currentFile, root.provider.fetchCurrent, root.provider.currentIntervalMin, (data, error) => {
+            if (error)
+                console.warn(`Weather: condição atual: ${error}`)
+            root.lastError = error
+            root._current = data ?? root._current
+            loadForecast()
+        })
+    }
+
+    function loadForecast(): void {
+        root.load(forecastFile, root.provider.fetchForecast, root.provider.forecastIntervalMin, (data, error) => {
+            if (error)
+                console.warn(`Weather: previsão: ${error}`)
+            root._forecast = data ?? root._forecast
+            root.refreshing = false
+            root.forceNext = false
+            if (root._current)
+                root.applyWeather(root.provider.normalize(root._current, root._forecast))
+        })
     }
 
     function openInBrowser(): void {
@@ -97,241 +329,51 @@ Singleton {
             `https://www.google.com/search?q=${encodeURIComponent(query)}`])
     }
 
-    function buildWeather(location, current, forecast): var {
-        const weather = {}
+    // "HH:mm" de um instante Unix no fuso da cidade.
+    function localTime(unix: real, tzOffset: real): string {
+        const date = new Date((unix + tzOffset) * 1000)
+        return String(date.getUTCHours()).padStart(2, "0") + ":"
+            + String(date.getUTCMinutes()).padStart(2, "0")
+    }
 
-        weather.location = location
-        weather.current = current
-        weather.forecast = []
-
-        if (!current || !current.weather || !current.weather[0])
-            return weather
-
-        // Glyph
-        weather.current.glyph = root.getGlyph(current.weather[0].icon)
-
-        // Timezone
-        let tzOffset = -3 * 3600
-        if (forecast?.city?.timezone !== undefined)
-            tzOffset = forecast.city.timezone
-        else if (location?.timezone !== undefined)
-            tzOffset = location.timezone
-
-        // ---- Agrupa as entradas de 3h em dias (no fuso da cidade)
-        const dailyMap = new Map()
-
-        if (forecast && Array.isArray(forecast.list)) {
-            for (const entry of forecast.list) {
-                const localDate = new Date((entry.dt + tzOffset) * 1000)
-                const y = localDate.getUTCFullYear()
-                const m = String(localDate.getUTCMonth() + 1).padStart(2, '0')
-                const d = String(localDate.getUTCDate()).padStart(2, '0')
-                const dateKey = `${y}-${m}-${d}`
-                const hour = localDate.getUTCHours()
-
-                if (!dailyMap.has(dateKey)) {
-                    dailyMap.set(dateKey, {
-                        min: entry.main?.temp_min ?? entry.main?.temp ?? null,
-                        max: entry.main?.temp_max ?? entry.main?.temp ?? null,
-                        icon: entry.weather?.[0]?.icon ?? null,
-                        description: entry.weather?.[0]?.description ?? null,
-                        dayNameShort: localDate.toLocaleDateString(
-                            'pt-br',
-                            { weekday: 'short', timeZone: 'UTC' }
-                        )
-                    })
-                } else {
-                    const cur = dailyMap.get(dateKey)
-                    cur.min = Math.min(cur.min, entry.main?.temp_min ?? cur.min)
-                    cur.max = Math.max(cur.max, entry.main?.temp_max ?? cur.max)
-
-                    if (hour === 12 && entry.weather?.[0]?.icon) {
-                        cur.icon = entry.weather[0].icon
-                        cur.description = entry.weather[0].description
-                    }
-                }
-            }
-        }
-
-        // ---- Build ordered array (today + 4)
-        const startLocal = new Date(Date.now() + tzOffset * 1000)
-        const baseY = startLocal.getUTCFullYear()
-        const baseM = startLocal.getUTCMonth()
-        const baseD = startLocal.getUTCDate()
-
-        for (let i = 0; i < 5; i++) {
-            const dt = new Date(Date.UTC(baseY, baseM, baseD + i))
-            const key =
-                `${dt.getUTCFullYear()}-` +
-                `${String(dt.getUTCMonth() + 1).padStart(2, '0')}-` +
-                `${String(dt.getUTCDate()).padStart(2, '0')}`
-
-            const day = dailyMap.get(key)
-            if (day) {
-                weather.forecast.push({
-                    date: key,
-                    dayNameShort: day.dayNameShort,
-                    min: Math.round(day.min),
-                    max: Math.round(day.max),
-                    icon: day.icon,
-                    description: day.description,
-                    glyph: root.getGlyph(day.icon)
-                })
-            }
-        }
-
-        return weather
+    function compassPoint(deg: real): string {
+        const points = ["N", "NE", "L", "SE", "S", "SO", "O", "NO"]
+        return points[Math.round(((deg % 360) + 360) % 360 / 45) % 8]
     }
 
     function applyWeather(weather: var): void {
-        if (!weather?.current || !weather?.location)
+        if (!weather?.current)
             return
 
-        root.glyph = weather.current.glyph ?? "?"
-        root.tempCurrent = Math.round(weather.current.main?.temp ?? 0)
-        root.tempFeelsLike = Math.round(weather.current.main?.feels_like ?? 0)
+        const current = weather.current
+        const tz = weather.tzOffset ?? 0
+        root.glyph = current.glyph
+        root.condition = current.condition ?? "cloudy"
+        root.isDay = current.isDay ?? true
+        root.tempCurrent = Math.round(current.temp)
+        root.tempFeelsLike = Math.round(current.feelsLike)
+        root.description = current.description
 
-        if (weather.forecast && weather.forecast[0]) {
-            root.tempMin = Math.round(weather.forecast[0].min ?? 0)
-            root.tempMax = Math.round(weather.forecast[0].max ?? 0)
-        }
+        root.forecast = weather.daily ?? []
+        root.hourly = weather.hourly ?? []
+        root.tempMin = root.forecast[0]?.min ?? root.tempCurrent
+        root.tempMax = root.forecast[0]?.max ?? root.tempCurrent
 
-        root.description = weather.current.weather?.[0]?.description ?? ""
-        root.region = weather.location.name ?? ""
-        root.state = weather.location.state ?? ""
-        root.country = weather.location.country ?? ""
-        root.forecast = weather.forecast ?? []
+        root.region = root.prefs.locationName
+        root.state = root.prefs.locationState
+        root.country = root.prefs.locationCountry
+
+        root.humidity = Math.round(current.humidity)
+        root.pressure = Math.round(current.pressure)
+        root.windSpeed = Math.round(current.windSpeed)
+        root.windDirection = current.windDeg !== undefined && current.windDeg !== null
+            ? root.compassPoint(current.windDeg) : ""
+        root.visibility = Math.round(current.visibility * 10) / 10
+        root.cloudiness = Math.round(current.cloudiness)
+        root.sunrise = current.sunrise ? root.localTime(current.sunrise, tz) : ""
+        root.sunset = current.sunset ? root.localTime(current.sunset, tz) : ""
+        root.updatedAt = current.time ? Qt.formatDateTime(new Date(current.time * 1000), "HH:mm") : ""
 
         root.hasData = true
-    }
-
-    function loadLocation(): void {
-        const cached = readCache(locationFile)
-        if (cached.name && cached.lastSearchQuery === root.location) {
-            root._location = cached
-            loadCurrent()
-            return
-        }
-
-        Utils.fetch({
-            url: `${root.apiBase}/geo/1.0/direct`
-                + `?q=${encodeURIComponent(root.location)}&limit=1&appid=${root.apiKey}`,
-            success: response => {
-                const found = Array.isArray(response) ? response[0] : null
-                if (!found) {
-                    console.warn(`Weather location not found: ${root.location}`)
-                    root.refreshing = false
-                    return
-                }
-                found.lastSearchQuery = root.location
-                locationFile.setText(JSON.stringify(found))
-                root._location = found
-                loadCurrent()
-            },
-            error: (response, status) => {
-                console.warn(`Failed to load weather location (HTTP ${status})`)
-                // Sem rede: reaproveita a última localização conhecida.
-                if (cached.name) {
-                    root._location = cached
-                    loadCurrent()
-                } else {
-                    root.refreshing = false
-                }
-            }
-        })
-    }
-
-    function coordinatesQuery(): string {
-        return `?lat=${root._location.lat}&lon=${root._location.lon}`
-            + `&appid=${root.apiKey}&lang=${root.language}&units=metric`
-    }
-
-    function loadCurrent(): void {
-        const cached = readCache(currentFile)
-        if (isFresh(cached, root.conditionIntervalMin)) {
-            root._current = cached
-            loadForecast()
-            return
-        }
-
-        Utils.fetch({
-            url: `${root.apiBase}/data/2.5/weather${coordinatesQuery()}`,
-            success: response => {
-                response.lastUpdate = Date.now()
-                response.lastLocation = root._location
-                currentFile.setText(JSON.stringify(response))
-                root._current = response
-                loadForecast()
-            },
-            error: (response, status) => {
-                console.warn(`Failed to load current weather (HTTP ${status})`)
-                // Dados antigos são melhores do que nenhum dado.
-                root._current = cached.weather ? cached : root._current
-                loadForecast()
-            }
-        })
-    }
-
-    function loadForecast(): void {
-        const cached = readCache(forecastFile)
-        if (isFresh(cached, root.forecastIntervalMin)) {
-            root._forecast = cached
-            finalizeWeather()
-            return
-        }
-
-        Utils.fetch({
-            url: `${root.apiBase}/data/2.5/forecast${coordinatesQuery()}`,
-            success: response => {
-                response.lastUpdate = Date.now()
-                response.lastLocation = root._location
-                forecastFile.setText(JSON.stringify(response))
-                root._forecast = response
-                finalizeWeather()
-            },
-            error: (response, status) => {
-                console.warn(`Failed to load weather forecast (HTTP ${status})`)
-                root._forecast = cached.list ? cached : root._forecast
-                finalizeWeather()
-            }
-        })
-    }
-
-    function finalizeWeather(): void {
-        root.refreshing = false
-        if (!root._current)
-            return
-        applyWeather(buildWeather(root._location, root._current, root._forecast))
-    }
-
-    function getGlyph(icon): string {
-        switch(icon)
-        {
-            case "01d": return "\uf185"; // Sun
-            case "01n": return "\uf186"; // Moon
-
-            case "02d": return "\ueef0"; // Few clouds
-            case "02n": return "\ueeef"; // -- Small cloud with sun/moon
-
-            case "03d": return "\ue21d"; // Scattered clouds
-            case "03n": return "\ue226"; // -- Great cloud with sun/moon
-
-            case "04d": return "\uf0c2"; // Broken clouds
-            case "04n": return "\uf0c2"; // -- Full clouds
-
-            case "09d": return "\uef1e"; // Shower rain
-            case "09n": return "\uef1b"; // -- Rain with sun/moon
-            case "10d": return "\uef1e"; // Rain
-            case "10n": return "\uef1b"; // -- Rain with sun/moon
-            
-            case "11d": return "\ue208"; // Thunderstorm
-            case "11n": return "\ue208";
-            case "13d": return "\uf2dc"; // Snow
-            case "13n": return "\uf2dc";
-            case "50d": return "\ue303"; // Mist / haze
-            case "50n": return "\ue346";
-    
-            default: return "\ue226";
-        }
     }
 }

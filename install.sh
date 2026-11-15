@@ -112,24 +112,40 @@ printf "
 printf 'Acesso root necessário para instalar os pacotes.\n'
 sudo -v || exit 1
 
+# Define distro_family: "arch" (Arch e derivados) ou "ubuntu" (Ubuntu e
+# derivados, como Kubuntu, Pop!_OS e Mint).
 detect_distro() {
     [ -f /etc/os-release ] || return 1
     # shellcheck disable=SC1091
     . /etc/os-release
-    distro_name="${NAME:-desconhecida}"
+    distro_name="${PRETTY_NAME:-${NAME:-desconhecida}}"
     case " ${ID:-} ${ID_LIKE:-} " in
-        *" arch "*) return 0 ;;
+        *" arch "*) distro_family=arch; return 0 ;;
+        *" ubuntu "*) distro_family=ubuntu; return 0 ;;
     esac
     return 1
 }
 
 check_internet_connection() {
-    curl -sfI --max-time 5 https://archlinux.org > /dev/null \
-        || ping -c 1 -W 3 archlinux.org > /dev/null
+    curl -sfI --max-time 5 https://github.com > /dev/null \
+        || ping -c 1 -W 3 github.com > /dev/null
 }
 
+install_packages() {
+    case "$distro_family" in
+        arch) install_packages_arch ;;
+        ubuntu) install_packages_ubuntu ;;
+    esac
+}
+
+# Versão mínima do Hyprland: a configuração é em Lua (hyprland.lua).
+hyprland_min_version="0.55"
+# Versão do Quickshell compilada quando o Ubuntu não tiver um pacote.
+quickshell_tag="v0.3.2"
+quickshell_min_version="0.3.0"
+
 #######################################
-############ Pacotes ##################
+############ Pacotes (Arch) ###########
 #######################################
 # Só o que o Hyprland, o quickshell e as demais configurações usam.
 packages=(
@@ -171,7 +187,7 @@ packages=(
     breeze                      # cursor Breeze_Light
     breeze-gtk                  # tema GTK Breeze-Dark
     breeze-icons
-    kde-gtk-config              # colorreload-gtk-module
+    kde-gtk-config              # colorreload-gtk-module e cores do GTK
     plasma-integration          # QT_QPA_PLATFORMTHEME=kde
     adwaita-icon-theme-legacy   # ícones do quickshell (AdwaitaLegacy)
 
@@ -188,7 +204,7 @@ aur_packages=(
     waywallen                   # papel de parede
 )
 
-install_packages() {
+install_packages_arch() {
     status_message "Atualizando a base de pacotes..." "sudo pacman -Sy --noconfirm"
     status_message "Instalando ${#packages[@]} pacotes..." \
         "sudo pacman -S --needed --noconfirm ${packages[*]}"
@@ -202,6 +218,260 @@ install_packages() {
     else
         message warning "Nenhum auxiliar do AUR (yay/paru) encontrado. Instale manualmente: ${aur_packages[*]}"
     fi
+}
+
+#######################################
+############ Pacotes (Ubuntu) #########
+#######################################
+# Mesmo conjunto com os nomes do Ubuntu. "a|b" instala o primeiro que existir
+# nos repositórios; "?" marca pacotes opcionais (só um aviso se faltarem).
+# O Hyprland vem do PPA ppa:cppiber/hyprland quando o do Ubuntu for antigo;
+# o Quickshell é compilado se não houver pacote.
+ubuntu_packages=(
+    # Sessão
+    hyprland
+    ?hyprshutdown
+    xdg-desktop-portal-hyprland
+    xdg-desktop-portal-gtk
+    xdg-utils
+    "policykit-1-gnome|polkit-kde-agent-1|mate-polkit"
+    gnome-keyring
+    git
+    curl
+
+    # O que o quickshell usa em tempo de execução
+    qt6-wayland
+    qml6-module-qt5compat-graphicaleffects
+    qt6-svg-plugins
+    ?qt6-image-formats-plugins
+    qml6-module-qtquick
+    qml6-module-qtquick-controls
+    qml6-module-qtquick-layouts
+    qml6-module-qtquick-shapes
+    ?qml6-module-qtquick-effects
+    ?qml6-module-qtquick-window
+    ?qml6-module-qtquick-templates
+    ?qml6-module-qtqml-workerscript
+    ?qml6-module-qt-labs-folderlistmodel
+    network-manager
+    pipewire
+    pipewire-pulse
+    wireplumber
+    lm-sensors
+    accountsservice
+    libnotify-bin
+    playerctl
+    pavucontrol
+
+    # Aplicativos e utilitários
+    alacritty
+    dolphin
+    brightnessctl
+    grim
+    slurp
+    wl-clipboard
+    zsh
+
+    # Aparência e modo claro/escuro (scripts/system-theme.sh do quickshell)
+    breeze-cursor-theme
+    breeze-gtk-theme
+    breeze-icon-theme
+    kde-config-gtk-style
+    plasma-integration
+    ?kded6
+    "?libkf6config-bin|libkf5config-bin"
+    "adwaita-icon-theme-legacy|adwaita-icon-theme"
+    libglib2.0-bin
+
+    # Fontes (Nerd Font e Font Awesome 7 são baixadas à parte)
+    fonts-cantarell
+    fonts-noto-core
+    fonts-noto-cjk
+    fontconfig
+    unzip
+    xz-utils
+)
+
+# Para compilar o Quickshell (BUILD.md do projeto). Sem cpptrace e polkit:
+# o build desliga o CRASH_HANDLER e o SERVICE_POLKIT.
+quickshell_build_packages=(
+    build-essential
+    cmake
+    ninja-build
+    pkg-config
+    spirv-tools
+    qt6-base-dev
+    "?qt6-base-private-dev"
+    qt6-declarative-dev
+    "?qt6-declarative-private-dev"
+    qt6-shadertools-dev
+    qt6-wayland-dev
+    "?qt6-wayland-private-dev"
+    "?qt6-wayland-dev-tools"
+    qt6-svg-dev
+    libcli11-dev
+    libdrm-dev
+    libgbm-dev
+    libvulkan-dev
+    libwayland-dev
+    wayland-protocols
+    libpipewire-0.3-dev
+    libpam0g-dev
+    libjemalloc-dev
+    libxcb1-dev
+)
+
+# Versão candidata de um pacote no apt (vazio se não existir).
+apt_candidate() {
+    apt-cache policy "$1" 2> /dev/null | awk '/Candidate:/ { if ($2 != "(none)") print $2 }'
+}
+
+# Resolve uma lista no formato acima: nomes em `resolved`, faltas em
+# `missing_required` e `missing_optional`.
+resolve_apt_packages() {
+    resolved=()
+    missing_required=()
+    missing_optional=()
+    local entry optional choice found
+    for entry in "$@"; do
+        optional=0
+        case "$entry" in \?*) optional=1; entry="${entry#\?}" ;; esac
+        found=""
+        local IFS='|'
+        for choice in $entry; do
+            if [ -n "$(apt_candidate "$choice")" ]; then
+                found="$choice"
+                break
+            fi
+        done
+        unset IFS
+        if [ -n "$found" ]; then
+            resolved+=("$found")
+        elif [ "$optional" = 1 ]; then
+            missing_optional+=("$entry")
+        else
+            missing_required+=("$entry")
+        fi
+    done
+}
+
+apt_install() {
+    status_message "$1" "sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ${*:2}"
+}
+
+# Versão sem epoch e sem sufixo do Debian ("1:0.57.2-1~ppa1" → "0.57.2").
+upstream_version() {
+    local v="${1#*:}"
+    v="${v%%-*}"
+    printf '%s' "${v%%[+~]*}"
+}
+
+ensure_recent_hyprland() {
+    local candidate
+    candidate=$(apt_candidate hyprland)
+    if [ -n "$candidate" ] && dpkg --compare-versions "$(upstream_version "$candidate")" ge "$hyprland_min_version"; then
+        return 0
+    fi
+
+    message warning "O Hyprland dos repositórios (${candidate:-ausente}) é anterior à $hyprland_min_version, a primeira com configuração em Lua."
+    if ! confirm "Adicionar o PPA ppa:cppiber/hyprland (Hyprland atualizado para Ubuntu)?"; then
+        message error "Sem um Hyprland $hyprland_min_version ou mais novo, a configuração deste repositório não carrega."
+        exit 1
+    fi
+    apt_install "Instalando o add-apt-repository..." software-properties-common
+    status_message "Adicionando o PPA do Hyprland..." \
+        "sudo add-apt-repository -y ppa:cppiber/hyprland && sudo apt-get update"
+
+    candidate=$(apt_candidate hyprland)
+    if [ -z "$candidate" ] || ! dpkg --compare-versions "$(upstream_version "$candidate")" ge "$hyprland_min_version"; then
+        message error "O PPA não oferece Hyprland $hyprland_min_version ou mais novo para ${distro_name} (encontrado: ${candidate:-nenhum})."
+        exit 1
+    fi
+    message success "Hyprland $(upstream_version "$candidate") disponível."
+}
+
+installed_quickshell_version() {
+    command -v quickshell > /dev/null 2>&1 || return 1
+    quickshell --version 2> /dev/null | awk '{ print $2; exit }'
+}
+
+install_quickshell_ubuntu() {
+    local version
+    version=$(installed_quickshell_version)
+    if [ -n "$version" ] && dpkg --compare-versions "$version" ge "$quickshell_min_version"; then
+        message success "Quickshell $version já instalado."
+        return
+    fi
+
+    local candidate
+    candidate=$(apt_candidate quickshell)
+    if [ -n "$candidate" ] && dpkg --compare-versions "$(upstream_version "$candidate")" ge "$quickshell_min_version"; then
+        apt_install "Instalando o Quickshell..." quickshell
+        return
+    fi
+
+    # Compilação a partir do código-fonte (Qt 6.6 ou mais novo).
+    local qt
+    qt=$(apt_candidate qt6-base-dev)
+    if [ -z "$qt" ] || ! dpkg --compare-versions "$(upstream_version "$qt")" ge 6.6; then
+        message error "O Quickshell precisa do Qt 6.6 ou mais novo; ${distro_name} oferece ${qt:-nenhum}. Use o Ubuntu 25.04 ou mais novo."
+        exit 1
+    fi
+
+    resolve_apt_packages "${quickshell_build_packages[@]}"
+    if [ ${#missing_required[@]} -gt 0 ]; then
+        message error "Dependências de compilação do Quickshell não encontradas: ${missing_required[*]}"
+        exit 1
+    fi
+    apt_install "Instalando as dependências de compilação do Quickshell..." "${resolved[@]}"
+
+    local src="${XDG_CACHE_HOME:-$HOME/.cache}/dotfiles/quickshell"
+    local qmldir
+    qmldir=$(qtpaths6 --query QT_INSTALL_QML 2> /dev/null \
+        || /usr/lib/qt6/bin/qtpaths --query QT_INSTALL_QML 2> /dev/null \
+        || echo "/usr/lib/$(dpkg-architecture -qDEB_HOST_MULTIARCH)/qt6/qml")
+
+    status_message "Baixando o Quickshell $quickshell_tag..." \
+        "rm -rf '$src' && mkdir -p '$(dirname "$src")' && { git clone -q --depth 1 --branch '$quickshell_tag' https://git.outfoxxed.me/quickshell/quickshell.git '$src' || git clone -q --depth 1 --branch '$quickshell_tag' https://github.com/quickshell-mirror/quickshell.git '$src'; }"
+    status_message "Compilando o Quickshell (alguns minutos)..." \
+        "cmake -S '$src' -B '$src/build' -GNinja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr/local -DINSTALL_QMLDIR='$qmldir' -DDISTRIBUTOR='dotfiles install.sh' -DCRASH_HANDLER=OFF -DSERVICE_POLKIT=OFF && cmake --build '$src/build'"
+    status_message "Instalando o Quickshell em /usr/local..." "sudo cmake --install '$src/build'"
+}
+
+# Fontes que o Ubuntu não empacota: JetBrainsMono Nerd Font e Font Awesome 7.
+install_extra_fonts_ubuntu() {
+    local font_dir="$HOME/.local/share/fonts"
+    local tmp
+    if ! fc-list | grep -q "JetBrainsMono Nerd Font"; then
+        tmp=$(mktemp -d)
+        status_message "Baixando a JetBrainsMono Nerd Font..." \
+            "curl -fsSL -o '$tmp/jbm.tar.xz' https://github.com/ryanoasis/nerd-fonts/releases/latest/download/JetBrainsMono.tar.xz && mkdir -p '$font_dir/JetBrainsMonoNerd' && tar -xJf '$tmp/jbm.tar.xz' -C '$font_dir/JetBrainsMonoNerd' && rm -rf '$tmp'"
+    fi
+    if ! fc-list | grep -q "Font Awesome 7 Free"; then
+        tmp=$(mktemp -d)
+        local fa="fontawesome-free-7.1.0-desktop"
+        status_message "Baixando o Font Awesome 7..." \
+            "curl -fsSL -o '$tmp/fa.zip' https://github.com/FortAwesome/Font-Awesome/releases/download/7.1.0/$fa.zip && unzip -q '$tmp/fa.zip' -d '$tmp' && mkdir -p '$font_dir/FontAwesome7' && cp '$tmp/$fa/otfs/'*.otf '$font_dir/FontAwesome7/' && rm -rf '$tmp'"
+    fi
+}
+
+install_packages_ubuntu() {
+    status_message "Atualizando a base de pacotes..." "sudo apt-get update"
+    ensure_recent_hyprland
+
+    resolve_apt_packages "${ubuntu_packages[@]}"
+    if [ ${#missing_required[@]} -gt 0 ]; then
+        message error "Pacotes não encontrados nos repositórios: ${missing_required[*]}"
+        exit 1
+    fi
+    [ ${#missing_optional[@]} -gt 0 ] \
+        && message warning "Pacotes opcionais indisponíveis (ignorados): ${missing_optional[*]}"
+    apt_install "Instalando ${#resolved[@]} pacotes..." "${resolved[@]}"
+
+    install_quickshell_ubuntu
+    install_extra_fonts_ubuntu
+
+    message warning "O papel de parede (waywallen) não tem pacote no Ubuntu; instale-o à parte ou troque a linha dele no autostart do hyprland.lua."
 }
 
 #######################################
@@ -245,15 +515,17 @@ install_configs() {
     link "zsh"        "$install_dir/config/zsh"             "$HOME/.local/share/zsh"
     link ".zshrc"     "$install_dir/config/.zshrc"          "$HOME/.zshrc"
 
-    # Chave e local do clima (fora do git), a partir do exemplo.
-    local secrets="$install_dir/config/hypr/secrets.lua"
-    [ -e "$secrets" ] || install -m 600 "$install_dir/config/hypr/secrets.lua.example" "$secrets"
+    # Cores do Alacritty (fora do git); o quickshell troca conforme o tema.
+    local alacritty_theme="$install_dir/config/alacritty/theme.toml"
+    [ -e "$alacritty_theme" ] || cp "$install_dir/config/alacritty/themes/dark.toml" "$alacritty_theme"
 
     # Preferências do quickshell (fora do git); o shell cria o arquivo.
     mkdir -p "$install_dir/config/quickshell/userdata"
 
-    if [ "$(getent passwd "$USER" | cut -d: -f7)" != "/bin/zsh" ]; then
-        status_message "Configurando zsh como shell padrão..." "sudo usermod -s /bin/zsh '$USER'"
+    local zsh_path
+    zsh_path=$(command -v zsh)
+    if [ -n "$zsh_path" ] && [ "$(basename "$(getent passwd "$USER" | cut -d: -f7)")" != "zsh" ]; then
+        status_message "Configurando zsh como shell padrão..." "sudo usermod -s '$zsh_path' '$USER'"
     fi
 }
 
@@ -285,7 +557,7 @@ pre_install() {
     confirm "Deseja continuar?" || exit 0
 
     if ! detect_distro; then
-        message error "Distribuição incompatível com este script: ${distro_name:-desconhecida}. Apenas Arch Linux e derivados."
+        message error "Distribuição incompatível com este script: ${distro_name:-desconhecida}. Suportadas: Arch Linux, Ubuntu e derivados."
         exit 1
     fi
     message success "Distribuição compatível: $distro_name"
@@ -310,7 +582,7 @@ post_install() {
 
     printf "${GREEN}Instalação realizada com sucesso!${NC}\n"
     printf "${GREEN}Inicie a sessão com o comando: Hyprland${NC}\n"
-    printf "${GREEN}Clima: preencha a chave e o local em [~/.config/hypr/secrets.lua].${NC}\n"
+    printf "${GREEN}Clima: configure o serviço e o local pela bandeja do clima na barra.${NC}\n"
 }
 
 pre_install

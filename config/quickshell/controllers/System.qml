@@ -24,6 +24,68 @@ Singleton {
     property real memUsed
     property real memTotal
     readonly property real memPerc: memTotal > 0 ? memUsed / memTotal : 0
+    // VRAM (MiB) e consumo (W); só NVIDIA.
+    property real vramUsed
+    property real vramTotal
+    property real gpuPower: NaN
+
+    // Painel do sistema (botão de CPU/RAM/GPU na barra).
+    property bool panelOpen: false
+
+    // Últimas amostras (0 a 1), da mais antiga para a mais nova.
+    readonly property int historyLength: 40
+    property var cpuHistory: []
+    property var memHistory: []
+    property var gpuHistory: []
+
+    // Identificação da máquina, lida uma vez.
+    property string hostname: ""
+    property string kernel: ""
+    property string cpuModel: ""
+    property string gpuModel: ""
+    property int cpuCores: 1
+    property real uptimeSec: 0
+    property var loadAvg: [0, 0, 0]
+
+    // Só atualizados com o painel aberto: processos que mais usam CPU
+    // (agrupados pelo nome) e sistemas de arquivos montados.
+    property var topProcesses: []   // { name, cpu (0-1 do total), mem (MiB), count }
+    // Ordem dos processos: "cpu" ou "mem".
+    property string processSort: "cpu"
+    // Todos os grupos da última leitura; trocar a ordem não espera o top.
+    property var processGroups: []
+    property var disks: []          // { mount, size, used } em bytes
+
+    onProcessSortChanged: sortProcesses()
+
+    function sortProcesses(): void {
+        const byMem = processSort === "mem"
+        topProcesses = processGroups.slice()
+            .sort((a, b) => byMem ? b.mem - a.mem || b.cpu - a.cpu : b.cpu - a.cpu || b.mem - a.mem)
+            .slice(0, 5)
+    }
+
+    function pushHistory(list: var, value: real): var {
+        const next = list.slice(-(historyLength - 1))
+        next.push(Math.max(0, Math.min(1, value)))
+        return next
+    }
+
+    function formatBytes(bytes: real): string {
+        const kib = formatKib(bytes / 1024)
+        return `${kib.value.toFixed(kib.value >= 100 ? 0 : 1)} ${kib.unit}`
+    }
+
+    function formatUptime(seconds: real): string {
+        const days = Math.floor(seconds / 86400)
+        const hours = Math.floor(seconds % 86400 / 3600)
+        const minutes = Math.floor(seconds % 3600 / 60)
+        if (days > 0)
+            return `${days}d ${hours}h`
+        if (hours > 0)
+            return `${hours}h ${minutes}min`
+        return `${minutes}min`
+    }
 
     function formatKib(kib: real): var {
         const units = ["KiB", "MiB", "GiB", "TiB"];
@@ -46,6 +108,119 @@ Singleton {
             meminfo.reload();
             gpuUsage.running = true;
             sensors.running = true;
+            loadavg.reload();
+            uptime.reload();
+        }
+    }
+
+    // A amostra entra no histórico depois que as leituras do ciclo chegam.
+    Timer {
+        running: true
+        interval: 3_000
+        repeat: true
+        onTriggered: {
+            root.cpuHistory = root.pushHistory(root.cpuHistory, root.cpuPerc);
+            root.memHistory = root.pushHistory(root.memHistory, root.memPerc);
+            if (root.gpuType !== "NONE")
+                root.gpuHistory = root.pushHistory(root.gpuHistory, root.gpuPerc);
+        }
+    }
+
+    Timer {
+        running: root.panelOpen
+        interval: 3_000
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: processes.running = true
+    }
+
+    Timer {
+        running: root.panelOpen
+        interval: 30_000
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: diskUsage.running = true
+    }
+
+    FileView { id: loadavg; path: "/proc/loadavg"
+        onLoaded: root.loadAvg = text().split(" ").slice(0, 3).map(Number) }
+    FileView { id: uptime; path: "/proc/uptime"
+        onLoaded: root.uptimeSec = parseFloat(text().split(" ")[0]) || 0 }
+    FileView { path: "/proc/sys/kernel/hostname"; onLoaded: root.hostname = text().trim() }
+    FileView { path: "/proc/sys/kernel/osrelease"; onLoaded: root.kernel = text().trim() }
+    FileView {
+        path: "/proc/cpuinfo"
+        onLoaded: {
+            const data = text();
+            root.cpuModel = (data.match(/model name\s*:\s*(.+)/)?.[1] ?? "")
+                .replace(/\(R\)|\(TM\)|CPU|Processor|\d+-Core/g, "").replace(/@.*$/, "")
+                .replace(/\s+/g, " ").trim();
+            root.cpuCores = (data.match(/^processor\s*:/gm) ?? [1]).length;
+        }
+    }
+
+    Process {
+        running: root.gpuType === "NVIDIA"
+        command: ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"]
+        stdout: StdioCollector {
+            onStreamFinished: root.gpuModel = text.trim().split("\n")[0]
+                .replace(/^NVIDIA /, "").replace(/^GeForce /, "")
+        }
+    }
+
+    // Segunda leitura do top: a primeira mede desde o boot.
+    Process {
+        id: processes
+        command: ["top", "-b", "-n", "2", "-d", "0.5", "-o", "%CPU", "-e", "m", "-w", "512"]
+        environment: ({ LANG: "C", LC_ALL: "C" })
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const lines = text.split("\n");
+                let headers = 0;
+                const groups = new Map();
+                const mib = value => {
+                    const number = parseFloat(value);
+                    const suffix = value.slice(-1);
+                    return suffix === "g" ? number * 1024 : suffix === "t" ? number * 1048576 : number;
+                };
+                for (const line of lines) {
+                    if (/^\s*PID\s/.test(line)) {
+                        headers++;
+                        continue;
+                    }
+                    if (headers < 2)
+                        continue;
+                    const cols = line.trim().split(/\s+/);
+                    if (cols.length < 12)
+                        continue;
+                    const name = cols.slice(11).join(" ");
+                    if (name === "top")
+                        continue;
+                    const group = groups.get(name) ?? { name: name, cpu: 0, mem: 0, count: 0 };
+                    group.cpu += (parseFloat(cols[8]) || 0) / 100 / Math.max(1, root.cpuCores);
+                    group.mem += mib(cols[5]);
+                    group.count++;
+                    groups.set(name, group);
+                }
+                root.processGroups = [...groups.values()];
+                root.sortProcesses();
+            }
+        }
+    }
+
+    Process {
+        id: diskUsage
+        command: ["df", "-B1", "--output=target,size,used", "-x", "tmpfs", "-x", "devtmpfs",
+            "-x", "efivarfs", "-x", "overlay", "-x", "squashfs"]
+        environment: ({ LANG: "C", LC_ALL: "C" })
+        stdout: StdioCollector {
+            onStreamFinished: {
+                root.disks = text.trim().split("\n").slice(1)
+                    .map(line => line.trim().split(/\s+/))
+                    .filter(cols => cols.length >= 3 && !/^\/(boot|efi)/.test(cols[0]))
+                    .map(cols => ({ mount: cols[0], size: Number(cols[1]), used: Number(cols[2]) }))
+                    .filter(disk => disk.size > 0);
+            }
         }
     }
 
@@ -89,7 +264,7 @@ Singleton {
         id: gpuTypeCheck
 
         running: !Config.gpu_type
-        command: ["sh", "-c", "if command -v nvidia-smi &>/dev/null && nvidia-smi -L &>/dev/null; then echo NVIDIA; elif ls /sys/class/drm/card*/device/gpu_busy_percent 2>/dev/null | grep -q .; then echo GENERIC; else echo NONE; fi"]
+        command: ["sh", "-c", "if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; then echo NVIDIA; elif ls /sys/class/drm/card*/device/gpu_busy_percent 2>/dev/null | grep -q .; then echo GENERIC; else echo NONE; fi"]
         stdout: StdioCollector {
             onStreamFinished: root.autoGpuType = text.trim()
         }
@@ -98,7 +273,7 @@ Singleton {
     Process {
         id: gpuUsage
 
-        command: root.gpuType === "GENERIC" ? ["sh", "-c", "cat /sys/class/drm/card*/device/gpu_busy_percent"] : root.gpuType === "NVIDIA" ? ["nvidia-smi", "--query-gpu=utilization.gpu,temperature.gpu", "--format=csv,noheader,nounits"] : ["echo"]
+        command: root.gpuType === "GENERIC" ? ["sh", "-c", "cat /sys/class/drm/card*/device/gpu_busy_percent"] : root.gpuType === "NVIDIA" ? ["nvidia-smi", "--query-gpu=utilization.gpu,temperature.gpu,memory.used,memory.total,power.draw", "--format=csv,noheader,nounits"] : ["echo"]
         stdout: StdioCollector {
             onStreamFinished: {
                 if (root.gpuType === "GENERIC") {
@@ -108,9 +283,12 @@ Singleton {
                     root.gpuPerc = percs.length > 0 ? sum / percs.length / 100 : 0;
                 } else if (root.gpuType === "NVIDIA") {
                     // Com mais de uma GPU, usa a primeira linha.
-                    const [usage, temp] = text.trim().split("\n")[0].split(",");
+                    const [usage, temp, memUsed, memTotal, power] = text.trim().split("\n")[0].split(",");
                     root.gpuPerc = (parseInt(usage, 10) || 0) / 100;
                     root.gpuTemp = parseInt(temp, 10) || 0;
+                    root.vramUsed = parseFloat(memUsed) || 0;
+                    root.vramTotal = parseFloat(memTotal) || 0;
+                    root.gpuPower = parseFloat(power);
                 } else {
                     root.gpuPerc = 0;
                     root.gpuTemp = 0;

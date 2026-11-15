@@ -440,6 +440,12 @@ SwipeDelegate {
                     topPadding: 5
                     leftPadding: 5
                     maximumLineCount: 1
+                    // Recolhido, divide a linha com "• há X" e a seta; expandido,
+                    // desce para a linha própria e só não passa da seta.
+                    width: root.expand
+                        ? Math.max(0, Math.min(implicitWidth, content.width - expandBtn.width - 6))
+                        : titleSlot.width
+                    elide: Text.ElideRight
 
                     states: [
                         State{
@@ -459,10 +465,23 @@ SwipeDelegate {
                     ]
                 }
 
+                // Onde o título termina quando recolhido. O "• há X" se ancora
+                // aqui, e não no título: a largura do título muda junto com o
+                // estado, e a animação de recolher poderia mirar na largura de
+                // expandido (o tempo voaria para longe e voltaria).
+                Item {
+                    id: titleSlot
+                    anchors.top: content.top
+                    anchors.left: content.left
+                    width: Math.max(0, Math.min(title.implicitWidth, content.width
+                        - timeSeparator.implicitWidth - time.implicitWidth - expandBtn.width - 10))
+                    height: 1
+                }
+
                 Text {
                     id: timeSeparator
                     anchors.top: content.top
-                    anchors.left: title.right
+                    anchors.left: titleSlot.right
 
                     font.family: Theme.font_ui
                     text: "•"

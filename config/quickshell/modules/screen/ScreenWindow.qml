@@ -5,6 +5,7 @@ import qs.components.common
 import qs.controllers
 import qs.modules.bar
 import qs.modules.notifications
+import qs.modules.systempanel
 import Quickshell
 import Quickshell.Wayland
 import QtQuick
@@ -40,6 +41,7 @@ PanelWindow {
     ItemRegion { target: win.layer?.bar ?? null }
     ItemRegion { target: win.layer?.popups ?? null }
     ItemRegion { target: win.layer?.tray ?? null }
+    ItemRegion { target: win.layer?.systemPanel ?? null }
     ItemRegion { target: win.layer?.trayMenu ?? null }
   }
 
@@ -85,6 +87,7 @@ PanelWindow {
         readonly property alias bar: bar
         readonly property alias popups: popups
         readonly property alias tray: tray
+        readonly property alias systemPanel: systemPanel
         readonly property alias trayMenu: trayMenu
 
         Bar {
@@ -103,6 +106,13 @@ PanelWindow {
         NotificationTray {
           id: tray
           attachedBar: bar
+          pageButtons: ({ weather: bar.weatherButton, notifications: bar.clockButton })
+        }
+
+        SystemPanel {
+          id: systemPanel
+          attachedBar: bar
+          anchorButton: bar.resourcesButton
         }
 
         TrayMenu {

@@ -73,6 +73,12 @@ PanelWindow {
             scale: 0.96 + root.progress * 0.04
             clip: true
 
+            // Troca de passo em assistentes: a altura acompanha o conteúdo.
+            Behavior on height {
+                enabled: root.progress === 1
+                NumberAnimation { duration: Config.ui_color_ms * 1.5; easing.type: Easing.OutCubic }
+            }
+
             MouseArea {
                 anchors.fill: parent
                 acceptedButtons: Qt.AllButtons
@@ -140,7 +146,7 @@ PanelWindow {
                         }
                         background: Rectangle {
                             radius: Theme.radius_s
-                            color: closeButton.down ? Theme.surface1 : closeButton.hovered ? Theme.surface0 : "transparent"
+                            color: closeButton.down ? Theme.surface1 : closeButton.hovered ? Theme.surface0 : Theme.alpha(Theme.surface0, 0)
                         }
                     }
                 }
@@ -154,6 +160,15 @@ PanelWindow {
                     font.pixelSize: 14
                     wrapMode: Text.Wrap
                     lineHeight: 1.2
+                    textFormat: Text.StyledText
+                    linkColor: Theme.blue
+                    onLinkActivated: link => Qt.openUrlExternally(link)
+
+                    MouseArea {
+                        anchors.fill: parent
+                        acceptedButtons: Qt.NoButton
+                        cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    }
                 }
 
                 Column {
@@ -171,8 +186,11 @@ PanelWindow {
                             required property var modelData
                             required property int index
                             property alias inputField: field
+                            readonly property bool isText: modelData.type !== "choice"
+                                && modelData.type !== "summary"
                             width: fieldsColumn.width
                             spacing: 6
+                            visible: Dialogs.fieldVisible(modelData)
 
                             Text {
                                 width: parent.width
@@ -185,6 +203,7 @@ PanelWindow {
 
                             TextField {
                                 id: field
+                                visible: fieldDelegate.isText
                                 width: parent.width
                                 height: 42
                                 text: fieldDelegate.modelData.value
@@ -196,6 +215,8 @@ PanelWindow {
                                 font.pixelSize: 14
                                 leftPadding: 12
                                 rightPadding: 12
+                                selectByMouse: true
+                                enabled: !Dialogs.busy
                                 background: Rectangle {
                                     radius: Theme.radius_s
                                     color: Theme.crust
@@ -205,7 +226,248 @@ PanelWindow {
                                 onTextChanged: Dialogs.setInputValue(fieldDelegate.modelData.key, text)
                                 onAccepted: root.submit()
                             }
+
+                            // Resumo: um valor já definido e um botão para mudá-lo.
+                            Rectangle {
+                                visible: fieldDelegate.modelData.type === "summary"
+                                width: parent.width
+                                height: Math.max(48, summaryTexts.implicitHeight + 18)
+                                radius: Theme.radius_s
+                                color: Theme.crust
+                                border.width: 1
+                                border.color: Theme.outline
+
+                                Text {
+                                    id: summaryGlyph
+                                    visible: fieldDelegate.modelData.glyph.length > 0
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: 12
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: visible ? 20 : 0
+                                    horizontalAlignment: Text.AlignHCenter
+                                    text: fieldDelegate.modelData.glyph
+                                    color: Theme.blue
+                                    font.family: Theme.font_nerd
+                                    font.pixelSize: 16
+                                }
+
+                                Column {
+                                    id: summaryTexts
+                                    anchors.left: summaryGlyph.right
+                                    anchors.leftMargin: summaryGlyph.visible ? 10 : 12
+                                    anchors.right: summaryAction.left
+                                    anchors.rightMargin: 8
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 2
+
+                                    Text {
+                                        width: parent.width
+                                        text: fieldDelegate.modelData.value
+                                        elide: Text.ElideRight
+                                        color: Theme.text
+                                        font.family: Theme.font_ui
+                                        font.pixelSize: 13
+                                        font.weight: Font.DemiBold
+                                    }
+
+                                    Text {
+                                        width: parent.width
+                                        visible: text.length > 0
+                                        text: fieldDelegate.modelData.placeholder
+                                        elide: Text.ElideRight
+                                        color: Theme.subtext0
+                                        font.family: Theme.font_ui
+                                        font.pixelSize: 11
+                                    }
+                                }
+
+                                Button {
+                                    id: summaryAction
+                                    visible: !!fieldDelegate.modelData.action
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: 8
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: visible ? summaryActionText.implicitWidth + 24 : 0
+                                    height: 30
+                                    enabled: !Dialogs.busy
+                                    onClicked: Dialogs.choose({ value: fieldDelegate.modelData.action.value, role: "normal" })
+
+                                    contentItem: Text {
+                                        id: summaryActionText
+                                        text: fieldDelegate.modelData.action?.text ?? ""
+                                        color: Theme.text
+                                        font.family: Theme.font_ui
+                                        font.pixelSize: 12
+                                        font.weight: Font.DemiBold
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                    }
+                                    background: Rectangle {
+                                        radius: Theme.radius_s
+                                        color: summaryAction.down ? Theme.surface1
+                                            : summaryAction.hovered ? Theme.surface0 : Theme.base
+                                        border.width: 1
+                                        border.color: Theme.outline
+
+                                        Behavior on color {
+                                            ColorAnimation { duration: Config.ui_color_ms; easing.type: Easing.OutCubic }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Escolha: lista de cartões, um selecionado.
+                            Column {
+                                id: choiceColumn
+                                visible: fieldDelegate.modelData.type === "choice"
+                                width: parent.width
+                                spacing: 6
+
+                                Repeater {
+                                    model: fieldDelegate.modelData.type === "choice" ? fieldDelegate.modelData.options : []
+
+                                    delegate: Rectangle {
+                                        id: choice
+
+                                        required property var modelData
+                                        readonly property bool selected:
+                                            Dialogs.values[fieldDelegate.modelData.key] === modelData.value
+
+                                        width: choiceColumn.width
+                                        height: Math.max(42, choiceTexts.implicitHeight + 18)
+                                        radius: Theme.radius_s
+                                        color: choiceArea.pressed ? Theme.surface1
+                                            : choice.selected || choiceArea.containsMouse ? Theme.surface0
+                                            : Theme.crust
+                                        border.width: choice.selected ? 2 : 1
+                                        border.color: choice.selected ? Theme.blue : Theme.outline
+
+                                        Behavior on color {
+                                            ColorAnimation { duration: Config.ui_color_ms; easing.type: Easing.OutCubic }
+                                        }
+
+                                        Text {
+                                            id: choiceGlyph
+                                            visible: choice.modelData.glyph.length > 0
+                                            anchors.left: parent.left
+                                            anchors.leftMargin: 12
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: visible ? 20 : 0
+                                            horizontalAlignment: Text.AlignHCenter
+                                            text: choice.modelData.glyph
+                                            color: choice.selected ? Theme.blue : Theme.overlay1
+                                            font.family: Theme.font_nerd
+                                            font.pixelSize: 16
+                                        }
+
+                                        Column {
+                                            id: choiceTexts
+                                            anchors.left: choiceGlyph.right
+                                            anchors.leftMargin: choiceGlyph.visible ? 10 : 12
+                                            anchors.right: choiceMark.left
+                                            anchors.rightMargin: 8
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            spacing: 2
+
+                                            Text {
+                                                width: parent.width
+                                                text: choice.modelData.label
+                                                elide: Text.ElideRight
+                                                color: Theme.text
+                                                font.family: Theme.font_ui
+                                                font.pixelSize: 13
+                                                font.weight: Font.DemiBold
+                                            }
+
+                                            Text {
+                                                width: parent.width
+                                                visible: text.length > 0
+                                                text: choice.modelData.description
+                                                wrapMode: Text.Wrap
+                                                color: Theme.subtext0
+                                                font.family: Theme.font_ui
+                                                font.pixelSize: 11
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            id: choiceMark
+                                            anchors.right: parent.right
+                                            anchors.rightMargin: 12
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: 16
+                                            height: 16
+                                            radius: 8
+                                            color: "transparent"
+                                            border.width: 2
+                                            border.color: choice.selected ? Theme.blue : Theme.overlay0
+
+                                            Rectangle {
+                                                anchors.centerIn: parent
+                                                width: 8
+                                                height: 8
+                                                radius: 4
+                                                color: Theme.blue
+                                                visible: choice.selected
+                                            }
+                                        }
+
+                                        MouseArea {
+                                            id: choiceArea
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            enabled: !Dialogs.busy
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: Dialogs.setInputValue(fieldDelegate.modelData.key, choice.modelData.value)
+                                            onDoubleClicked: root.submit()
+                                        }
+                                    }
+                                }
+                            }
+
+                            Text {
+                                width: parent.width
+                                visible: text.length > 0
+                                text: fieldDelegate.modelData.description
+                                wrapMode: Text.Wrap
+                                color: Theme.overlay1
+                                font.family: Theme.font_ui
+                                font.pixelSize: 11
+                                textFormat: Text.StyledText
+                                linkColor: Theme.blue
+                                onLinkActivated: link => Qt.openUrlExternally(link)
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    acceptedButtons: Qt.NoButton
+                                    cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                }
+                            }
                         }
+                    }
+                }
+
+                // Erro da validação; o diálogo continua aberto.
+                Row {
+                    width: parent.width
+                    spacing: 8
+                    visible: Dialogs.error.length > 0
+
+                    Text {
+                        id: errorGlyph
+                        text: "\uf071"
+                        color: Theme.red
+                        font.family: Theme.font_nerd
+                        font.pixelSize: 13
+                    }
+
+                    Text {
+                        width: parent.width - errorGlyph.width - parent.spacing
+                        text: Dialogs.error
+                        wrapMode: Text.Wrap
+                        color: Theme.red
+                        font.family: Theme.font_ui
+                        font.pixelSize: 12
                     }
                 }
 
@@ -224,11 +486,13 @@ PanelWindow {
                             required property var modelData
                             implicitWidth: Math.max(88, optionText.implicitWidth + 28)
                             height: 38
+                            enabled: !Dialogs.busy
+                            opacity: enabled || modelData.role === "primary" ? 1 : 0.5
                             onClicked: Dialogs.choose(modelData)
 
                             contentItem: Text {
                                 id: optionText
-                                text: modelData.text
+                                text: Dialogs.busy && modelData.role === "primary" ? "Verificando…" : modelData.text
                                 color: modelData.role === "primary" ? Theme.crust : Theme.text
                                 font.family: Theme.font_ui
                                 font.pixelSize: 13
@@ -257,12 +521,40 @@ PanelWindow {
             if (Dialogs.open && root.isTargetScreen && Dialogs.mode === "input")
                 Qt.callLater(root.focusFirstInput)
         }
+        // Próximo passo de um assistente, com o diálogo já aberto.
+        function onSerialChanged(): void {
+            if (Dialogs.open && root.isTargetScreen) {
+                if (Dialogs.mode === "input")
+                    Qt.callLater(root.focusFirstInput)
+                else
+                    overlay.forceActiveFocus()
+            }
+        }
+        // Campos que aparecem por uma escolha recebem o foco.
+        function onValuesChanged(): void {
+            if (Dialogs.open && root.isTargetScreen && !root.activeTextField())
+                Qt.callLater(root.focusFirstInput)
+        }
+    }
+
+    function activeTextField(): bool {
+        for (let i = 0; i < fieldsRepeater.count; i++) {
+            const item = fieldsRepeater.itemAt(i)
+            if (item?.isText && item.inputField.activeFocus)
+                return true
+        }
+        return false
     }
 
     function focusFirstInput(): void {
-        const firstField = fieldsRepeater.itemAt(0)
-        if (firstField)
-            firstField.inputField.forceActiveFocus()
+        for (let i = 0; i < fieldsRepeater.count; i++) {
+            const item = fieldsRepeater.itemAt(i)
+            if (item?.isText && item.visible) {
+                item.inputField.forceActiveFocus()
+                return
+            }
+        }
+        overlay.forceActiveFocus()
     }
 
     function submit(): void {

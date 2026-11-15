@@ -77,15 +77,51 @@ Singleton {
     readonly property int notification_panel_left_weight: 2
     readonly property int notification_panel_right_weight: 1
     readonly property int notification_panel_inset: 15
+    // Página de clima da bandeja (a altura vem do conteúdo).
+    readonly property int weather_panel_width: 440
+    // Painel do sistema (botão de CPU/RAM/GPU); a altura vem do conteúdo.
+    readonly property int system_panel_width: 420
     readonly property int notification_body_max_chars: 600
 
     // Workspaces
     readonly property bool workspaces_showAll: Preferences.bar.workspacesShowAll
     readonly property int workspaces_max: Preferences.bar.workspacesMax
+    // Estilos de rótulo das workspaces. Cada um tem a própria fonte, tamanho,
+    // lado do botão quadrado e ajuste fino de posição (offsetX/offsetY, em px);
+    // centerByInk centraliza pelo desenho do glifo em vez da largura de avanço.
     readonly property var workspaces_label_sets: ({
-        numbers: ({}),
-        roman: ({1: "\udb84\udc88", 2: "\udb84\udc89", 3: "\udb84\udc8a", 4: "\udb84\udc8b", 5: "\udb84\udc8c", 6: "\udb84\udc8d", 7: "\udb84\udc8e", 8: "\udb84\udc8f", 9: "\udb84\udc90"}),
-        japanese: ({1: "一", 2: "二", 3: "三", 4: "四", 5: "五", 6: "六", 7: "七", 8: "八", 9: "九"})
+        numbers: {
+            labels: {},
+            font: Theme.font_display,
+            size: 14,
+            button: 22,
+            centerByInk: false,
+            offsetX: 0,
+            offsetY: 0
+        },
+        // Ícones da Nerd Font, que ocupam pouco do quadrado da fonte: 40 px
+        // deixa a altura parecida com a dos caracteres japoneses.
+        roman: {
+            labels: {1: "\udb84\udc88", 2: "\udb84\udc89", 3: "\udb84\udc8a", 4: "\udb84\udc8b", 5: "\udb84\udc8c", 6: "\udb84\udc8d", 7: "\udb84\udc8e", 8: "\udb84\udc8f", 9: "\udb84\udc90"},
+            font: Theme.font_nerd,
+            size: 40,
+            button: 22,
+            centerByInk: true,
+            offsetX: 0,
+            offsetY: 1
+        },
+        // Glifos de 13×11 px: num lado ímpar sobra o mesmo espaço dos dois lados.
+        japanese: {
+            labels: {1: "一", 2: "二", 3: "三", 4: "四", 5: "五", 6: "六", 7: "七", 8: "八", 9: "九"},
+            font: Theme.font_display,
+            size: 14,
+            button: 23,
+            centerByInk: false,
+            offsetX: -1,
+            offsetY: 0
+        }
     })
-    readonly property var workspaces_labels: workspaces_label_sets[Preferences.bar.workspaceLabels] ?? ({})
+    readonly property var workspaces_style: workspaces_label_sets[Preferences.bar.workspaceLabels]
+        ?? workspaces_label_sets.numbers
+    readonly property var workspaces_labels: workspaces_style.labels
 }

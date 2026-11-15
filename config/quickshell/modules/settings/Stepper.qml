@@ -39,7 +39,7 @@ Rectangle {
         height: root.height
         radius: Theme.radius_s
         color: stepMouse.pressed && available ? Theme.surface2
-            : stepMouse.containsMouse && available ? Theme.surface1 : "transparent"
+            : stepMouse.containsMouse && available ? Theme.surface1 : Theme.alpha(Theme.surface1, 0)
 
         Behavior on color { ColorAnimation { duration: Config.ui_color_ms } }
 

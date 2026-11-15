@@ -32,6 +32,8 @@ Singleton {
     readonly property bool emptyWorkspaceOnLock: Preferences.lock.hideWorkspace
     readonly property bool hideInterfaceOnLock: Preferences.lock.hideInterface
     property bool trayOpen: false
+    // Página da bandeja: "notifications" ou "weather".
+    property string trayPage: "notifications"
     property bool persistenceStarted: false
     property bool persistenceAvailable: false
     property bool historyLoaded: false
@@ -43,6 +45,17 @@ Singleton {
     property int imagePersistenceVersion: 0
     property var historyWriteVersions: []
     property var pendingTempRemovals: []
+
+    // Abre a bandeja na página pedida; se ela já está aberta nessa página,
+    // fecha; aberta em outra, troca de página.
+    function toggleTray(page: string): void {
+        if (trayOpen && trayPage === page) {
+            trayOpen = false
+            return
+        }
+        trayPage = page
+        trayOpen = true
+    }
 
     onDoNotDisturbChanged: {
         // DND hides active popups without removing their entries from history.

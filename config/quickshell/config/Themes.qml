@@ -61,10 +61,47 @@ Singleton {
             }
         },
         {
+            // Par claro do Mocha: a paleta oficial Catppuccin Latte.
+            id: "latte",
+            name: "Catppuccin Latte",
+            dark: false,
+            colors: {
+                crust: "#dce0e8",
+                mantle: "#e6e9ef",
+                base: "#eff1f5",
+                surface0: "#ccd0da",
+                surface1: "#bcc0cc",
+                surface2: "#acb0be",
+                outline: "#d3d7e0",
+                baseHover: "#e6e9f0",
+                basePressed: "#dfe2ea",
+                surface0Hover: "#c4c8d3",
+
+                overlay0: "#9ca0b0",
+                overlay1: "#8c8fa1",
+                subtext0: "#6c6f85",
+                text: "#4c4f69",
+                textStrong: "#1e1f2e",
+                barText: "#5c5f77",
+
+                blue: "#1e66f5",
+                sapphire: "#209fb5",
+                sky: "#04a5e5",
+                lavender: "#7287fd",
+                mauve: "#8839ef",
+                red: "#d20f39",
+                yellow: "#df8e1d",
+                green: "#40a02b",
+
+                scrim: "#404c4f69",
+                scrimStrong: "#704c4f69"
+            }
+        },
+        {
             // Escuro Material 3 em tons de violeta: superfícies quase pretas
             // levemente arroxeadas e acentos lavanda.
-            id: "amethyst",
-            name: "Ametista",
+            id: "onyx",
+            name: "Onyx",
             dark: true,
             colors: {
                 crust: "#121116",
@@ -103,19 +140,19 @@ Singleton {
             // brancas e quentes, cartões rosados, texto marrom e acento
             // ferrugem.
             id: "petal",
-            name: "Pétala",
+            name: "Petal",
             dark: false,
             colors: {
                 crust: "#fcf5f3",
-                mantle: "#f8e6e3",
-                base: "#faefec",
-                surface0: "#f1dcd8",
-                surface1: "#e7cfcb",
-                surface2: "#d8bfbb",
-                outline: "#eddcd9",
-                baseHover: "#f5e3df",
-                basePressed: "#f0dad6",
-                surface0Hover: "#ead3cf",
+                mantle: "#f6e8e5",
+                base: "#f2e0dc",
+                surface0: "#ead2cd",
+                surface1: "#dfc3bd",
+                surface2: "#cfb0aa",
+                outline: "#e6d0cb",
+                baseHover: "#edd8d3",
+                basePressed: "#e7d0ca",
+                surface0Hover: "#e3c9c3",
 
                 overlay0: "#a08b89",
                 overlay1: "#857371",

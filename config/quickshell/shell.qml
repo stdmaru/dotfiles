@@ -88,10 +88,34 @@ ShellRoot {
     target: "notifications"
     function toggle(): void {
       if (!Session.locked)
-        Notifications.trayOpen = !Notifications.trayOpen
+        Notifications.toggleTray("notifications")
+    }
+    function toggleWeather(): void {
+      if (!Session.locked)
+        Notifications.toggleTray("weather")
     }
     function clear(): void { Notifications.clearAll() }
     function toggleDnd(): void { Preferences.notifications.doNotDisturb = !Preferences.notifications.doNotDisturb }
+  }
+
+  IpcHandler {
+    target: "weather"
+    // Abre o assistente de serviço e local.
+    function setup(): void { WeatherSetup.open() }
+    function refresh(): void { Weather.manualRefresh() }
+  }
+
+  IpcHandler {
+    target: "system"
+    function toggle(): void {
+      if (!Session.locked)
+        System.panelOpen = !System.panelOpen
+    }
+    // Ordem dos processos do painel: cpu | mem.
+    function sort(key: string): void {
+      if (["cpu", "mem"].includes(key))
+        System.processSort = key
+    }
   }
 
   IpcHandler {
