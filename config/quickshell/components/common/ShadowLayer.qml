@@ -84,7 +84,11 @@ Item {
                             height: silhouette.height
                             source: effect.source
                             autoPaddingEnabled: false
-                            brightness: -1
+                            // Pinta de preto mantendo a transparência. Com
+                            // brightness: -1 as áreas vazias também ficavam
+                            // pretas e a sombra escurecia a tela inteira.
+                            colorization: 1
+                            colorizationColor: "black"
                         }
                     }
                 }
