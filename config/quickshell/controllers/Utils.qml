@@ -2,19 +2,9 @@ pragma Singleton
 
 import Quickshell
 import QtQuick
-import Qt.labs.folderlistmodel
 
 Singleton {
     id: root
-
-    FolderListModel {
-        id: steamFiles
-        showFiles: true
-        showDirs: false
-        nameFilters: ["*.jpg"]
-        sortField: FolderListModel.Size
-        sortReversed: true
-    }
 
     function formatRelativeTime(ms: double): string {
         const seconds = Math.floor(ms / 1000)
@@ -45,19 +35,9 @@ Singleton {
         return Quickshell.iconPath(icon || name, fallbackIcon)
     }
 
+    // Janelas de jogos da Steam ("steam_app_1234") usam o ícone do jogo.
     function steamIconFromAppId(appId: string): string {
-        if (!appId.startsWith("steam_app_"))
-            return ""
-
-        const id = appId.slice("steam_app_".length)
-        const basePath = `file://${Quickshell.env("HOME")}/.steam/steam/appcache/librarycache/${id}`
-        steamFiles.folder = basePath
-        
-        if (steamFiles.count > 0) {
-            return `file://${steamFiles.get(0, "filePath")}`
-        }
-
-        return Quickshell.iconPath("application-x-executable");
+        return Steam.iconFor(appId) || Quickshell.iconPath("applications-games", "application-x-executable")
     }
 
     // GET/POST assíncrono. `success` recebe o corpo (JSON já decodificado

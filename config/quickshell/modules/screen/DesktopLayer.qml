@@ -1,5 +1,6 @@
 import qs.controllers
 import Quickshell
+import qs.config
 import Quickshell.Wayland
 import QtQuick
 
@@ -28,5 +29,14 @@ PanelWindow {
     onPressed: mouse => ContextMenu.show(win.targetScreen, mouse.x, mouse.y, [
       { text: "Configurações", icon: "", action: () => Settings.show("") }
     ])
+  }
+
+  // Monitores secundários: painel de widgets enquanto a workspace está vazia.
+  Loader {
+    anchors.fill: parent
+    active: Config.secondary_widgets && !Screens.isPrimary(win.targetScreen)
+    sourceComponent: SecondaryWidgets {
+      targetScreen: win.targetScreen
+    }
   }
 }

@@ -21,6 +21,9 @@ Singleton {
     // Foca automaticamente janelas que pedem atenção (evento "urgent").
     readonly property bool focus_urgent_windows: Preferences.behavior.focusUrgentWindows
     readonly property string dock_mode: Preferences.behavior.dockMode
+    readonly property bool launcher_steam: Preferences.behavior.launcherSteam
+    readonly property bool secondary_widgets: Preferences.behavior.secondaryWidgets
+    readonly property bool lyrics_enabled: Preferences.behavior.lyrics
     readonly property string temperature_metric: "°C"
     // NVIDIA, GENERIC ou NONE; vazio detecta sozinho.
     readonly property string gpu_type: Preferences.bar.gpuType === "auto" ? "" : Preferences.bar.gpuType

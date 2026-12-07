@@ -539,7 +539,7 @@ Item {
         Image {
           id: artImage
           anchors.fill: parent
-          source: media.player?.trackArtUrl ?? ""
+          source: AlbumArt.resolve(media.player?.trackArtUrl ?? "")
           fillMode: Image.PreserveAspectCrop
           sourceSize: Qt.size(104, 104)
           asynchronous: true

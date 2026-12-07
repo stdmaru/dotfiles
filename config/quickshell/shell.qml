@@ -85,6 +85,8 @@ ShellRoot {
     target: "launcher"
     function toggle(): void { Launcher.toggle() }
     function close(): void { Launcher.close() }
+    // Abre o lançador já com uma busca (ex.: "@" para instalar jogos).
+    function search(text: string): void { Launcher.search(text) }
   }
 
   IpcHandler {

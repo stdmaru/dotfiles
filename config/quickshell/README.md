@@ -13,7 +13,7 @@ Shell do desktop (Hyprland + Quickshell).
 | `config/Themes.qml` | Temas de cores disponíveis. |
 | `shaders/` | Shaders (fonte `.frag` e compilado `.qsb`). |
 | `scripts/` | Scripts de shell chamados pelo shell (`system-theme.sh`). |
-| `controllers/` | Singletons com estado e serviços (sem interface): `Session` (bloqueio), `Notifications`, `Network`, `Audio`, `Weather`, `System`, `Hypr`, `Screens`, `Launcher`, `Dialogs`, `Settings`, `WeatherSetup` (assistente do clima; os serviços ficam em `controllers/weather/`). |
+| `controllers/` | Singletons com estado e serviços (sem interface): `Session` (bloqueio), `Notifications`, `Network`, `Audio`, `Weather`, `System`, `Hypr`, `Screens`, `Launcher`, `Dialogs`, `Settings`, `Steam` (jogos, downloads e conquistas da Steam), `WeatherSetup` (assistente do clima; os serviços ficam em `controllers/weather/`). |
 | `components/common/` | Widgets reutilizáveis. |
 | `modules/screen/` | Camada por monitor: moldura e, no principal, a barra e o que sai dela. |
 | `modules/bar/` | Barra, workspaces, bandeja e recursos do sistema. |

@@ -12,6 +12,14 @@ import QtQuick.Effects
 Rectangle {
     id: root
 
+    // Botão de letra (microfone) no cabeçalho: mostra/oculta a letra
+    // embutida e guarda a escolha nas preferências.
+    property bool lyricsToggle: false
+    // Letra embutida na parte de baixo do cartão, sobre o mesmo fundo.
+    property bool showLyrics: false
+    // Altura da parte do player; a letra fica abaixo dela.
+    readonly property real playerHeight: 150
+
     readonly property var activePlayer: {
         const players = Mpris.players.values
         const playing = players.find(player => player.isPlaying)
@@ -53,7 +61,8 @@ Rectangle {
             player.next()
     }
 
-    height: 150
+    height: playerHeight + lyricsSection.height
+    Behavior on height { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
     radius: Theme.radius_m
     color: musicArea.pressed ? Theme.basePressed
         : musicArea.containsMouse ? Theme.baseHover : Theme.base
@@ -64,7 +73,8 @@ Rectangle {
 
     // Capa da faixa, desfocada, como fundo do cartão. Duas imagens se
     // alternam para a capa nova surgir sobre a antiga ao trocar de faixa.
-    readonly property string artUrl: activePlayer?.trackArtUrl ?? ""
+    // Capa já baixada (AlbumArt); vazia enquanto baixa.
+    readonly property string artUrl: AlbumArt.resolve(activePlayer?.trackArtUrl ?? "")
     property bool showingFirst: true
     readonly property Image currentArt: showingFirst ? artFirst : artSecond
     readonly property bool hasBackdropArt: !!artUrl && currentArt.status === Image.Ready
@@ -182,8 +192,10 @@ Rectangle {
     }
 
     Column {
-        anchors.fill: parent
-        anchors.margins: 10
+        x: 10
+        y: 10
+        width: parent.width - 20
+        height: root.playerHeight - 20
         spacing: 5
         z: 1
 
@@ -195,12 +207,45 @@ Rectangle {
             Text {
                 width: parent.width - (mediaSourceIcon.visible
                     ? mediaSourceIcon.width + parent.spacing : 0)
+                    - (lyricsButton.visible ? lyricsButton.width + parent.spacing : 0)
                 height: parent.height
                 verticalAlignment: Text.AlignVCenter
                 text: "Reprodutor de mídia"
                 font.family: Theme.font_display
                 font.pixelSize: 13
                 color: Theme.subtext0
+            }
+
+            // Mostra/esconde a letra.
+            Rectangle {
+                id: lyricsButton
+                visible: root.lyricsToggle && Lyrics.enabled && !!root.activePlayer
+                width: 24
+                height: 18
+                radius: 9
+                readonly property bool on: Preferences.behavior.lyricsVisible
+                // Ligado mas sem letra para mostrar (não encontrada,
+                // instrumental): fica esmaecido.
+                opacity: on && Lyrics.status !== "ready" && Lyrics.status !== "loading" ? 0.5 : 1
+                color: on ? Theme.alpha(Theme.blue, 0.22)
+                    : lyricsMouse.containsMouse ? Theme.surface1 : "transparent"
+
+                Text {
+                    anchors.centerIn: parent
+                    text: "\uf130"
+                    color: lyricsButton.on ? Theme.blue : Theme.subtext0
+                    font.family: Theme.font_awesome
+                    font.weight: Font.Black
+                    font.pixelSize: 10
+                }
+
+                MouseArea {
+                    id: lyricsMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: Preferences.behavior.lyricsVisible = !Preferences.behavior.lyricsVisible
+                }
             }
 
             Image {
@@ -230,13 +275,13 @@ Rectangle {
                 color: Theme.surface0
                 clip: true
 
-                readonly property bool hasAlbumArt: !!root.activePlayer?.trackArtUrl
+                readonly property bool hasAlbumArt: !!root.artUrl
 
                 Image {
                     id: albumCover
                     anchors.fill: parent
                     anchors.margins: albumArtFrame.hasAlbumArt ? 3 : 0
-                    source: root.activePlayer ? root.activePlayer.trackArtUrl : ""
+                    source: root.artUrl
                     fillMode: Image.PreserveAspectCrop
                     smooth: true
                     // Keep enough source detail for the circular mask, but avoid
@@ -491,6 +536,38 @@ Rectangle {
                 color: Theme.overlay1
                 text: root.activePlayer ? root.formatTrackTime(root.activePlayer.length) : "0:00"
             }
+        }
+    }
+
+    // ---- Letra ----
+
+    // Some (altura zero) enquanto não há letra sincronizada ou em texto; só
+    // a busca, "não encontrada" e afins não ocupam espaço no cartão.
+    Item {
+        id: lyricsSection
+        readonly property bool hasLyrics: Lyrics.status === "ready"
+        y: root.playerHeight
+        width: parent.width
+        height: !root.showLyrics || !Lyrics.enabled || !root.activePlayer || !hasLyrics ? 0
+            : Lyrics.sync === "plain" ? 190 : lyricsView.idealHeight
+        clip: true
+        z: 1
+
+        // Divisória discreta entre o player e a letra.
+        Rectangle {
+            x: 12
+            width: parent.width - 24
+            height: 1
+            color: Theme.alpha(Theme.text, 0.08)
+        }
+
+        LyricsView {
+            id: lyricsView
+            // Visível (mesmo com altura zero) para pedir a letra.
+            visible: root.showLyrics && Lyrics.enabled && !!root.activePlayer
+            width: parent.width
+            height: Lyrics.sync === "plain" ? 190 : idealHeight
+            embedded: true
         }
     }
 

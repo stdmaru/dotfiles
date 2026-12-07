@@ -18,6 +18,11 @@ Rectangle {
         return ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"][date.getDay()]
     }
 
+    // Clique: por padrão troca a bandeja para a página de clima; fora da
+    // bandeja (painel dos monitores secundários) quem usa decide.
+    property bool opensTrayPage: true
+    signal activated()
+
     height: 146
     radius: Theme.radius_m
     color: weatherArea.pressed ? Theme.basePressed
@@ -32,7 +37,11 @@ Rectangle {
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        onClicked: Notifications.trayPage = "weather"
+        onClicked: {
+            if (root.opensTrayPage)
+                Notifications.trayPage = "weather"
+            root.activated()
+        }
     }
 
     function capitalized(text: string): string {

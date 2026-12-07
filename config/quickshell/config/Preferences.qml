@@ -69,10 +69,20 @@ Singleton {
 
     readonly property QtObject behavior: QtObject {
         property string primaryScreen: "DP-2"
+        // Painel de widgets (relógio, mídia, clima, sistema e calendário) nos
+        // monitores secundários enquanto a workspace deles está vazia.
+        property bool secondaryWidgets: true
         property bool focusUrgentWindows: true
         // Doca de janelas: "hidden" (só ao encostar o cursor na borda de
         // baixo) ou "smart" (sempre visível enquanto nenhuma janela a cobre).
         property string dockMode: "smart"
+        // Letras da música tocando (lrclib.net) no cartão de mídia.
+        property bool lyrics: true
+        // Letra à mostra no cartão de música do painel secundário (botão de
+        // microfone no cartão).
+        property bool lyricsVisible: true
+        // Jogos instalados da Steam na busca do lançador.
+        property bool launcherSteam: true
     }
 
     readonly property QtObject lock: QtObject {
@@ -282,7 +292,9 @@ Singleton {
                     settings: [
                         { key: "primaryScreen", type: "choice", optionsFrom: "screens",
                           label: "Monitor principal",
-                          description: "Recebe a barra completa, as notificações e o cartão de login." }
+                          description: "Recebe a barra completa, as notificações e o cartão de login." },
+                        { key: "secondaryWidgets", type: "bool", label: "Painel nos monitores secundários",
+                          description: "Relógio, mídia, clima, sistema e calendário sobre o papel de parede. Some quando a workspace ganha uma janela." }
                     ]
                 },
                 {
@@ -296,6 +308,27 @@ Singleton {
                               { value: "hidden", label: "Sempre oculta" },
                               { value: "smart", label: "Inteligente" }
                           ] }
+                    ]
+                },
+                {
+                    title: "Mídia",
+                    settings: [
+                        { key: "lyrics", type: "bool", label: "Letras das músicas",
+                          description: "Letra em estilo karaoke no cartão de música do painel dos monitores secundários (o microfone no cartão mostra e oculta), sincronizada por palavra quando o lrclib.net tem. Envia artista e título da música ao lrclib.net só enquanto a letra está à vista." }
+                    ]
+                },
+                {
+                    title: "Letra à mostra",
+                    hidden: true,
+                    settings: [
+                        { key: "lyricsVisible", type: "bool" }
+                    ]
+                },
+                {
+                    title: "Lançador",
+                    settings: [
+                        { key: "launcherSteam", type: "bool", label: "Jogos da Steam",
+                          description: "Jogos instalados na busca, com progresso de downloads; ao selecionar um jogo, os detalhes e as conquistas deslizam ao lado. Digite @ para buscar na loja e instalar. A busca com @ e os ícones das conquistas vêm da internet." }
                     ]
                 }
             ]

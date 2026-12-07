@@ -1,0 +1,321 @@
+pragma Singleton
+
+import qs.config
+import Quickshell
+import Quickshell.Io
+import QtQuick
+
+// Integração com a Steam: jogos instalados e downloads em andamento (lidos
+// dos arquivos locais por scripts/steam-library.py), conquistas, busca na loja
+// e atalhos steam:// para jogar e instalar. Desligada nas preferências
+// (Comportamento → Lançador), não lê nada nem acessa a rede.
+Singleton {
+    id: root
+
+    readonly property bool enabled: Config.launcher_steam
+    readonly property string script: Quickshell.shellDir + "/scripts/steam-library.py"
+
+    // { appid, name, installed, lastPlayed (ms), playtime (min), size, icon,
+    //   cover, header, hero, download: { status, update, done, total } | null,
+    //   achievements: { unlocked, total } | null }
+    property var games: []
+    readonly property var byAppId: {
+        const map = {}
+        for (const game of root.games)
+            map[game.appid] = game
+        return map
+    }
+    readonly property var downloads: games.filter(game => game.download)
+
+    // Ferramentas que a Steam instala junto, que não são jogos.
+    readonly property var toolPattern: /^(Proton\b|Steam Linux Runtime|Steamworks Common|SteamVR\b)/i
+
+    // --- Biblioteca -------------------------------------------------------
+
+    function refresh(): void {
+        if (root.enabled && !scan.running)
+            scan.running = true
+    }
+
+    function launch(appid: string): void {
+        Quickshell.execDetached(["steam", `steam://rungameid/${appid}`])
+    }
+
+    // Página do jogo na biblioteca da Steam.
+    function showInLibrary(appid: string): void {
+        Quickshell.execDetached(["steam", `steam://nav/games/details/${appid}`])
+    }
+
+    function showDownloads(): void {
+        Quickshell.execDetached(["steam", "steam://open/downloads"])
+    }
+
+    // Abre o diálogo de instalação da Steam (ela confere se o jogo é seu e
+    // pergunta a biblioteca) e passa a acompanhar o download.
+    function install(appid: string): void {
+        Quickshell.execDetached(["steam", `steam://install/${appid}`])
+        root.watchTicks = 150   // ~5 min esperando o download aparecer
+        poll.restart()
+    }
+
+    // Abre a confirmação de desinstalação da Steam (nada é apagado sem ela)
+    // e acompanha até o jogo sumir da biblioteca local.
+    function uninstall(appid: string): void {
+        Quickshell.execDetached(["steam", `steam://uninstall/${appid}`])
+        root.watchTicks = 90    // ~3 min esperando a confirmação
+        poll.restart()
+    }
+
+    function openStorePage(appid: string): void {
+        Quickshell.execDetached(["steam", `steam://store/${appid}`])
+    }
+
+    // "steam_app_1234" (classe das janelas de jogos) → "1234".
+    function appIdFromWindow(appId: string): string {
+        return appId?.startsWith("steam_app_") ? appId.slice("steam_app_".length) : ""
+    }
+
+    function gameForWindow(appId: string): var {
+        const id = root.appIdFromWindow(appId)
+        return id ? root.byAppId[id] ?? null : null
+    }
+
+    function iconFor(appId: string): string {
+        const game = root.gameForWindow(appId)
+        return game ? game.icon || game.header : ""
+    }
+
+    // --- Formatação -------------------------------------------------------
+
+    function formatBytes(bytes: real): string {
+        if (bytes >= 1e9)
+            return `${(bytes / 1e9).toLocaleString(Qt.locale("pt_BR"), "f", 1)} GB`
+        if (bytes >= 1e6)
+            return `${Math.round(bytes / 1e6)} MB`
+        return `${Math.round(bytes / 1e3)} KB`
+    }
+
+    function formatPlaytime(minutes: int): string {
+        if (minutes <= 0)
+            return "nunca jogado"
+        if (minutes < 60)
+            return `${minutes}min jogados`
+        const hours = minutes / 60
+        return hours < 10
+            ? `${hours.toLocaleString(Qt.locale("pt_BR"), "f", 1)}h jogadas`
+            : `${Math.round(hours)}h jogadas`
+    }
+
+    // 0 a 1, ou -1 sem tamanho conhecido.
+    function downloadProgress(download: var): real {
+        return download && download.total > 0 ? Math.min(1, download.done / download.total) : -1
+    }
+
+    function downloadText(download: var): string {
+        if (!download)
+            return ""
+        const verb = download.status === "paused" ? "Pausado"
+            : download.status === "queued" ? "Na fila"
+            : download.update ? "Atualizando" : "Baixando"
+        const progress = root.downloadProgress(download)
+        if (progress < 0)
+            return verb
+        return `${verb} · ${Math.floor(progress * 100)}% · ${root.formatBytes(download.done)} de ${root.formatBytes(download.total)}`
+    }
+
+    // --- Acompanhamento de downloads ---------------------------------------
+
+    // Ciclos restantes de verificação depois de pedir uma instalação.
+    property int watchTicks: 0
+    property var previousDownloads: ({})
+
+    Timer {
+        id: poll
+        interval: 2000
+        repeat: true
+        running: root.enabled && (root.downloads.length > 0 || root.watchTicks > 0)
+        onTriggered: {
+            if (root.watchTicks > 0 && root.downloads.length === 0)
+                root.watchTicks--
+            root.refresh()
+        }
+    }
+
+    // Avisa quando um download termina.
+    function checkFinished(games: var): void {
+        const current = {}
+        for (const game of games) {
+            if (game.download)
+                current[game.appid] = true
+            else if (root.previousDownloads[game.appid] && game.installed)
+                Quickshell.execDetached(["notify-send", "-a", "Steam",
+                    "-i", game.icon || "steam",
+                    game.name, "Download concluído. Pronto para jogar."])
+        }
+        root.previousDownloads = current
+        if (Object.keys(current).length > 0)
+            root.watchTicks = 0
+    }
+
+    onEnabledChanged: {
+        if (enabled)
+            refresh()
+        else {
+            games = []
+            storeResults = []
+            achievementItems = []
+        }
+    }
+    Component.onCompleted: refresh()
+
+    Process {
+        id: scan
+        command: ["python3", "-I", root.script]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (!root.enabled)
+                    return
+                let data
+                try {
+                    data = JSON.parse(text)
+                } catch (error) {
+                    console.warn("Steam: leitura da biblioteca falhou", error)
+                    return
+                }
+                const file = path => path ? `file://${path}` : ""
+                const games = (data.games ?? []).map(game => Object.assign({}, game, {
+                    icon: file(game.icon),
+                    cover: file(game.cover),
+                    header: file(game.header),
+                    hero: file(game.hero)
+                }))
+                root.checkFinished(games)
+                // Evita refazer a lista do lançador quando nada mudou.
+                if (JSON.stringify(games) !== JSON.stringify(root.games))
+                    root.games = games
+            }
+        }
+    }
+
+    // --- Conquistas -------------------------------------------------------
+
+    // Conquistas do jogo pedido por loadAchievements: obtidas primeiro (das
+    // mais recentes), depois as que faltam. { id, name, description, hidden,
+    // icon, unlocked, time }
+    property string achievementsAppId: ""
+    property var achievementItems: []
+    readonly property bool achievementsLoading: achievementScan.running
+
+    function loadAchievements(appid: string): void {
+        if (!root.enabled)
+            return
+        if (root.achievementsAppId !== appid)
+            root.achievementItems = []
+        root.achievementsAppId = appid
+        achievementScan.running = false
+        achievementScan.command = ["python3", "-I", root.script, "--achievements", appid]
+        achievementScan.running = true
+    }
+
+    Process {
+        id: achievementScan
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const data = JSON.parse(text)
+                    if (data.appid === root.achievementsAppId)
+                        root.achievementItems = data.items ?? []
+                } catch (error) {
+                    root.achievementItems = []
+                }
+            }
+        }
+    }
+
+    // --- Loja ---------------------------------------------------------------
+
+    // Resultados da busca na loja que estão na sua biblioteca:
+    // { appid, name, image, icon }. Só busca
+    // quando pedido (prefixo @ no lançador): nada é enviado à Valve à toa.
+    property var storeResults: []
+    property string storeQuery: ""
+    property bool storeLoading: false
+    property bool storeFailed: false
+
+    // Resultados da loja à espera da consulta à biblioteca.
+    property var pendingStore: []
+    property string pendingQuery: ""
+
+    // Deixa só os resultados que estão na biblioteca (os não comprados somem)
+    // e põe neles o ícone quadrado em cache; sem ícone, o lançador recorta a
+    // arte da loja. A busca só termina depois disso.
+    function filterOwned(term: string, items: var): void {
+        root.pendingStore = items
+        root.pendingQuery = term
+        if (items.length === 0) {
+            root.storeResults = []
+            root.storeLoading = false
+            return
+        }
+        ownedLookup.running = false
+        ownedLookup.command = ["python3", "-I", root.script, "--lookup", ...items.map(item => item.appid)]
+        ownedLookup.running = true
+    }
+
+    Process {
+        id: ownedLookup
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (root.pendingQuery !== root.storeQuery)
+                    return
+                let owned = {}
+                try {
+                    owned = JSON.parse(text)
+                } catch (error) {
+                    console.warn("Steam: consulta da biblioteca falhou", error)
+                }
+                root.storeResults = root.pendingStore
+                    .filter(item => owned[item.appid])
+                    .map(item => owned[item.appid].icon
+                        ? Object.assign({}, item, { icon: `file://${owned[item.appid].icon}` })
+                        : item)
+                root.storeLoading = false
+            }
+        }
+    }
+
+    function searchStore(term: string): void {
+        term = term.trim()
+        root.storeQuery = term
+        if (!root.enabled || !term) {
+            root.storeResults = []
+            root.storeLoading = false
+            root.storeFailed = false
+            return
+        }
+        root.storeLoading = true
+        root.storeFailed = false
+        Utils.fetch({
+            url: `https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(term)}&l=brazilian&cc=BR`,
+            success: response => {
+                if (term !== root.storeQuery)
+                    return
+                root.filterOwned(term, (response?.items ?? [])
+                    .filter(item => item.type === "app")
+                    .map(item => ({
+                        appid: String(item.id),
+                        name: item.name,
+                        image: item.tiny_image ?? "",
+                        icon: ""
+                    })))
+            },
+            error: () => {
+                if (term !== root.storeQuery)
+                    return
+                root.storeResults = []
+                root.storeLoading = false
+                root.storeFailed = true
+            }
+        })
+    }
+}

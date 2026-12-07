@@ -30,6 +30,17 @@ Singleton {
         root.show(targetScreen ?? null)
     }
 
+    // Texto inicial da próxima abertura (lido e limpo pelo lançador).
+    property string pendingQuery: ""
+
+    function search(text: string): void {
+        if (Session.locked)
+            return
+        root.pendingQuery = text
+        if (!root.open)
+            root.show(null)
+    }
+
     function close(): void {
         root.open = false
     }
