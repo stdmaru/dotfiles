@@ -1,6 +1,7 @@
 pragma Singleton
 
 import Quickshell
+import Quickshell.Io
 import QtQuick
 
 // Temas de cores do shell (singleton QML: uma biblioteca .js ficaria em cache
@@ -20,10 +21,18 @@ import QtQuick
 //   barText                      texto dos botões da barra em repouso
 //   blue … green                 acentos (o texto sobre eles usa `crust`)
 //   scrim, scrimStrong           véu atrás do lançador e dos diálogos
+//
+// Além dos temas fixos, há dois gerados a partir do papel de parede
+// ("wallpaper" e "wallpaper-light", veja scripts/wallpaper-theme.py). Eles
+// existem sempre (com as cores do Mocha/Latte até a primeira geração) e são
+// refeitos quando o papel de parede do waywallen muda; quem os está usando
+// vê a troca com a mesma animação de uma troca de tema.
 Singleton {
     id: root
 
-    readonly property var list: [
+    readonly property var list: root.builtin.concat(root.wallpaperThemes)
+
+    readonly property var builtin: [
         {
             id: "mocha",
             name: "Catppuccin Mocha",
@@ -175,6 +184,98 @@ Singleton {
             }
         }
     ]
+
+    // ---- Temas do papel de parede ----
+
+    readonly property string wallpaperStatePath: (Quickshell.env("XDG_STATE_HOME")
+        || `${Quickshell.env("HOME")}/.local/state`) + "/quickshell/wallpaper-theme.json"
+    // Conteúdo de wallpaper-theme.json, ou null antes da primeira geração.
+    property var wallpaperData: null
+    // Mensagem do último erro do gerador ("" se deu certo).
+    property string wallpaperError: ""
+    readonly property bool wallpaperGenerating: generator.running
+
+    readonly property var wallpaperThemes: [
+        {
+            id: "wallpaper",
+            name: "Papel de parede (escuro)",
+            dark: true,
+            fromWallpaper: true,
+            colors: root.wallpaperData?.dark ?? root.builtin[0].colors
+        },
+        {
+            id: "wallpaper-light",
+            name: "Papel de parede (claro)",
+            dark: false,
+            fromWallpaper: true,
+            colors: root.wallpaperData?.light ?? root.builtin[1].colors
+        }
+    ]
+
+    // Refaz as paletas a partir do papel de parede atual (ou do caminho
+    // dado). Sem mudança de arquivo, o script não refaz nada.
+    function refreshWallpaper(path: string): void {
+        if (generator.running) {
+            root.pendingPath = path ?? ""
+            root.pendingRefresh = true
+            return
+        }
+        generator.command = ["python3", "-I", Quickshell.shellPath("scripts/wallpaper-theme.py"),
+                             root.wallpaperStatePath, path ?? ""]
+        generator.running = true
+    }
+
+    property bool pendingRefresh: false
+    property string pendingPath: ""
+
+    Process {
+        id: generator
+        stderr: StdioCollector {
+            onStreamFinished: root.wallpaperError = text.trim()
+        }
+        onExited: (code, status) => {
+            if (code === 0)
+                root.wallpaperError = ""
+            wallpaperState.reload()
+            if (root.pendingRefresh) {
+                root.pendingRefresh = false
+                root.refreshWallpaper(root.pendingPath)
+            }
+        }
+    }
+
+    FileView {
+        id: wallpaperState
+        path: root.wallpaperStatePath
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            try {
+                const data = JSON.parse(text())
+                if (data?.dark && data?.light)
+                    root.wallpaperData = data
+            } catch (error) {
+                // Lido no meio de uma escrita; a próxima mudança corrige.
+            }
+        }
+    }
+
+    // O waywallen grava o papel de parede escolhido no config.toml.
+    FileView {
+        path: `${Quickshell.env("HOME")}/.config/waywallen/config.toml`
+        watchChanges: true
+        printErrors: false
+        onFileChanged: wallpaperDebounce.restart()
+    }
+
+    Timer {
+        id: wallpaperDebounce
+        interval: 1500
+        onTriggered: root.refreshWallpaper("")
+    }
+
+    Component.onCompleted: root.refreshWallpaper("")
 
     readonly property string defaultId: list[0].id
     readonly property var keys: Object.keys(list[0].colors)
