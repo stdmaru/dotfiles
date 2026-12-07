@@ -49,7 +49,8 @@ Row {
         const ids = []
         for (let id = root.startId; id <= root.endId; id++) {
             const ws = root.workspaceMap[id]
-            if (ws && (!root.isWorkspaceEmpty(ws) || id === activeId))
+            // Minimizadas também contam: a área continua acessível pela barra.
+            if ((ws && !root.isWorkspaceEmpty(ws)) || id === activeId || Hypr.hasMinimizedOn(id))
                 ids.push(id)
         }
         return ids
@@ -111,11 +112,47 @@ Row {
 
             text: Screens.workspaceLabel(wsId)
             // Workspaces sem janelas ficam esmaecidas.
-            opacity: active || !root.isWorkspaceEmpty(ws) ? 1 : 0.45
+            opacity: active || !root.isWorkspaceEmpty(ws) || Hypr.hasMinimizedOn(wsId) ? 1 : 0.45
             active: root.activeWorkspaceId === wsId
             onClicked: {
                 if (Hyprland.focusedWorkspace?.id !== wsId)
                     root.dispatchWorkspace(wsId)
+            }
+
+            readonly property bool floatingMode: Hypr.isFloatingWorkspace(wsId)
+
+            // Marca do modo flutuante: um traço sob o número.
+            Rectangle {
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 2
+                width: parent.floatingMode ? 10 : 0
+                height: 2.5
+                radius: height / 2
+                color: Theme.mauve
+                opacity: parent.floatingMode ? 1 : 0
+
+                Behavior on width {
+                    NumberAnimation { duration: Config.motion_effect_ms; easing.type: Easing.OutCubic }
+                }
+                Behavior on opacity {
+                    NumberAnimation { duration: Config.motion_effect_ms }
+                }
+            }
+
+            // Clique direito: modo flutuante desta área de trabalho.
+            TapHandler {
+                acceptedButtons: Qt.RightButton
+                onTapped: (eventPoint, button) => {
+                    const button_ = parent
+                    const point = button_.mapToItem(null, eventPoint.position.x, eventPoint.position.y)
+                    TooltipManager.hide(button_)
+                    ContextMenu.show(root.targetScreen, point.x, point.y, [
+                        { text: button_.floatingMode ? "Voltar ao lado a lado" : "Modo flutuante",
+                          icon: button_.floatingMode ? "\uf009" : "\uf2d2",
+                          action: () => Hypr.toggleFloatingWorkspace(button_.wsId) }
+                    ])
+                }
             }
         }
     }

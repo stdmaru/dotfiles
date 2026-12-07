@@ -70,6 +70,9 @@ Singleton {
     readonly property QtObject behavior: QtObject {
         property string primaryScreen: "DP-2"
         property bool focusUrgentWindows: true
+        // Doca de janelas: "hidden" (só ao encostar o cursor na borda de
+        // baixo) ou "smart" (sempre visível enquanto nenhuma janela a cobre).
+        property string dockMode: "smart"
     }
 
     readonly property QtObject lock: QtObject {
@@ -286,7 +289,13 @@ Singleton {
                     title: "Janelas",
                     settings: [
                         { key: "focusUrgentWindows", type: "bool", label: "Focar janelas urgentes",
-                          description: "Vai até a janela que pede atenção (ex.: um link aberto no navegador)." }
+                          description: "Vai até a janela que pede atenção (ex.: um link aberto no navegador)." },
+                        { key: "dockMode", type: "choice", label: "Doca de janelas",
+                          description: "Ícones das janelas da workspace, na borda de baixo. Oculta, aparece ao encostar o cursor na borda; inteligente, fica visível enquanto nenhuma janela a cobre.",
+                          options: [
+                              { value: "hidden", label: "Sempre oculta" },
+                              { value: "smart", label: "Inteligente" }
+                          ] }
                     ]
                 }
             ]

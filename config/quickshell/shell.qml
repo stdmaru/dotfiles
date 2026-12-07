@@ -109,12 +109,9 @@ ShellRoot {
   }
 
   IpcHandler {
-    target: "menu"
-    // Abre/fecha uma página do menu do sistema: network | sound | power.
-    function toggle(page: string): void {
-      if (!Session.locked && ["network", "sound", "power"].includes(page))
-        System.menuRequested(page)
-    }
+    target: "workspace"
+    // Liga/desliga o modo flutuante da área de trabalho em foco.
+    function toggleFloating(): void { Hypr.toggleFloatingWorkspace(-1) }
   }
 
   IpcHandler {
@@ -147,6 +144,9 @@ ShellRoot {
       const index = themes.findIndex(theme => theme.id === Preferences.appearance.theme)
       Preferences.set("appearance", "theme", themes[(index + 1) % themes.length].id)
     }
+    // Refaz os temas do papel de parede: do atual do waywallen ou de uma
+    // imagem/vídeo dado.
+    function refreshWallpaper(path: string): void { Themes.refreshWallpaper(path) }
   }
 
   IpcHandler {

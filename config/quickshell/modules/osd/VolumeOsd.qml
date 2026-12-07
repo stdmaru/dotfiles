@@ -16,9 +16,13 @@ Item {
 
     readonly property real panelWidth: 300
     readonly property real panelHeight: 58
-    readonly property bool docked: Config.frame_enabled
+    // Altura ocupada pela doca de janelas, quando aberta: o indicador vai
+    // para cima dela, como cartão flutuante.
+    property real liftedBy: 0
+    readonly property bool docked: Config.frame_enabled && liftedBy <= 0
     // Borda de onde o indicador brota (ou a margem, sem moldura).
-    readonly property real bottomEdge: height - (docked ? Config.frame_thickness : 16)
+    readonly property real bottomEdge: height - (docked ? Config.frame_thickness
+        : Math.max(16, (Config.frame_enabled ? Config.frame_thickness : 0) + liftedBy + 10))
     readonly property real percent: Math.round(Audio.volume * 100)
     readonly property string deviceName: Audio.sink?.description || Audio.sink?.nickname
         || Audio.sink?.name || "Saída de áudio"

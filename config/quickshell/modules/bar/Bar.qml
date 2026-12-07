@@ -69,15 +69,6 @@ Rectangle {
     }
   }
 
-  Connections {
-    target: System
-    enabled: root.isPrimary
-
-    function onMenuRequested(page: string): void {
-      systemMenuLoader.item?.toggle(page)
-    }
-  }
-
   Loader {
     id: systemMenuLoader
     active: root.isPrimary

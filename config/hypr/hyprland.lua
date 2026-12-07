@@ -419,6 +419,11 @@ hl.bind(mainMod .. " + W", hl.dsp.window.close())
 hl.bind(mainMod .. " + M", hl.dsp.exec_cmd("command -v hyprshutdown >/dev/null 2>&1 && hyprshutdown || hyprctl dispatch 'hl.dsp.exit()'"))
 hl.bind(mainMod .. " + E", hl.dsp.exec_cmd(fileManager))
 hl.bind(mainMod .. " + V", hl.dsp.window.float({ action = "toggle" }))
+-- Modo flutuante da área de trabalho ativa (veja floating.lua).
+hl.bind(mainMod .. " + SHIFT + V", function() FloatingMode.toggle() end)
+-- Minimizar a janela em foco / devolver a última minimizada (minimize.lua).
+hl.bind(mainMod .. " + Q", function() Minimize.minimize() end)
+hl.bind(mainMod .. " + SHIFT + Q", function() Minimize.restore() end)
 hl.bind(mainMod .. " + TAB", hl.dsp.exec_cmd("quickshell ipc call launcher toggle"))
 hl.bind(mainMod .. " + L", hl.dsp.exec_cmd("quickshell ipc call session lock"))
 hl.bind(mainMod .. " + P", hl.dsp.window.pseudo())
@@ -511,6 +516,30 @@ hl.bind("XF86AudioPrev",  hl.dsp.exec_cmd("playerctl previous"),   { locked = tr
 --------------------------------
 ---- WINDOWS AND WORKSPACES ----
 --------------------------------
+
+-- Modo flutuante por área de trabalho e minimizar: globais para os atalhos
+-- e para `hyprctl eval` (usado pelo Quickshell).
+do
+    local here = debug.getinfo(1, "S").source:match("^@(.*/)") or ((os.getenv("HOME") or "") .. "/.config/hypr/")
+    FloatingMode = dofile(here .. "floating.lua")
+    Minimize = dofile(here .. "minimize.lua")
+
+    -- Plugin que entrega ao minimize.lua o botão de minimizar dos próprios
+    -- apps (sem ele, apps Electron como o Discord congelam ao minimizar).
+    -- Recompile após atualizar o Hyprland: make -C plugins/minimize-bridge
+    -- NÃO chame hl.plugin.load aqui: carregar plugin durante a avaliação do
+    -- config dispara um reload, que reavalia o config e carrega de novo, em
+    -- recursão infinita até o Hyprland cair (SIGSEGV). O plugin é carregado
+    -- uma vez, via hyprctl, quando o Hyprland termina de iniciar.
+    local bridge = here .. "plugins/minimize-bridge/minimize-bridge.so"
+    hl.on("hyprland.start", function()
+        local file = io.open(bridge, "r")
+        if file then
+            file:close()
+            hl.exec_cmd("hyprctl plugin load '" .. bridge .. "'")
+        end
+    end)
+end
 
 -- See https://wiki.hypr.land/Configuring/Basics/Window-Rules/
 -- and https://wiki.hypr.land/Configuring/Basics/Workspace-Rules/

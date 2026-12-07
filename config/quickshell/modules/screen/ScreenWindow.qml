@@ -4,6 +4,7 @@ import qs.config
 import qs.components.common
 import qs.controllers
 import qs.modules.bar
+import qs.modules.dock
 import qs.modules.notifications
 import qs.modules.osd
 import qs.modules.systempanel
@@ -50,6 +51,7 @@ PanelWindow {
     ItemRegion { target: win.primaryLayer?.popups ?? null }
     ItemRegion { target: win.primaryLayer?.systemPanel ?? null }
     ItemRegion { target: win.primaryLayer?.trayMenu ?? null }
+    ItemRegion { target: dock.hoverZone }
   }
 
   // Espaço que as janelas do Hyprland não ocupam. Cada borda é uma janela à
@@ -93,6 +95,12 @@ PanelWindow {
         topBand: win.frameTop
         bleed: shadowLayer.bleed
       }
+    }
+
+    // Doca das janelas da área de trabalho, brotando da borda de baixo.
+    Dock {
+      id: dock
+      targetScreen: win.modelData
     }
 
     Loader {
@@ -143,7 +151,7 @@ PanelWindow {
         readonly property alias trayMenu: trayMenu
 
         // Indicador de volume, brotando da borda de baixo.
-        VolumeOsd {}
+        VolumeOsd { liftedBy: dock.occupied }
 
         NotificationPopups {
           id: popups

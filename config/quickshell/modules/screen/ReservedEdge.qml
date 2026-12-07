@@ -25,5 +25,8 @@ PanelWindow {
   }
   exclusiveZone: size
   WlrLayershell.exclusionMode: ExclusionMode.Normal
+  // Na camada de baixo de todas: só reserva espaço e nunca fica por cima da
+  // interface (como a borda de baixo, onde a doca abre).
+  WlrLayershell.layer: WlrLayer.Background
   WlrLayershell.namespace: "quickshell-reserved"
 }

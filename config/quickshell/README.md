@@ -59,6 +59,13 @@ os fundos da moldura, da barra e dos painéis ficam dentro dele e projetam
 uma sombra só, a partir da união das formas. Janelas à parte (lançador, menu
 do sistema) usam `clipToWorkArea` para a sombra não cair sobre a barra.
 
+Os temas "Papel de parede (escuro/claro)" saem de `scripts/wallpaper-theme.py`:
+ele pega um quadro do papel de parede atual do waywallen (imagem, gif ou
+vídeo, via ffmpeg), acha os matizes dominantes em OKLCH e grava as duas
+paletas em `~/.local/state/quickshell/wallpaper-theme.json`. `Themes.qml`
+refaz as paletas quando o waywallen troca de papel de parede (observa o
+`config.toml` dele) e anima a troca como uma troca de tema.
+
 ## Monitores
 
 A barra completa fica em `Config.primary_screen` (se ele não estiver conectado,
@@ -69,6 +76,14 @@ principal, `N+1..2N` no segundo, …) e relógio. As workspaces vazias usadas no
 bloqueio (`Config.lock_workspaces`) precisam existir como regras persistentes
 no `hyprland.lua`.
 
+## Tela de bloqueio
+
+Em repouso mostra só relógio, data e clima; ao digitar ou mexer o mouse,
+surgem o campo de senha, as notificações, a mídia e os botões de energia
+(reiniciar e desligar pedem um segundo clique). Avisa quando o Caps Lock está
+ativo. Para ver sem bloquear a sessão:
+`quickshell -p ~/.config/quickshell/lock-preview.qml`.
+
 ## IPC
 
 ```sh
@@ -77,10 +92,13 @@ quickshell ipc call notifications toggle      # também: toggleWeather, clear, t
 quickshell ipc call weather setup             # assistente do clima; também: refresh
 quickshell ipc call systemmenu toggle sound   # network | sound | power
 quickshell ipc call system toggle             # painel do sistema (CPU/RAM/GPU)
+quickshell ipc call workspace toggleFloating  # modo flutuante da área de trabalho em foco
 quickshell ipc call system sort mem           # ordem dos processos: cpu | mem
 quickshell ipc call session lock              # também: suspend
 quickshell ipc call settings open bar         # user | appearance | bar | behavior | lock | notifications
 quickshell ipc call theme set petal           # também: cycle, get
+quickshell ipc call theme set wallpaper       # tema do papel de parede (ou wallpaper-light)
+quickshell ipc call theme refreshWallpaper "" # refaz as paletas (ou passe um caminho de imagem)
 ```
 
 ## Clima
