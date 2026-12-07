@@ -9,9 +9,8 @@ import Quickshell.Wayland
 import QtQuick
 import QtQuick.Controls
 
-// Lançador de aplicativos. No monitor principal ele brota da barra, como o
-// painel de notificações; nos demais, ou sobre um aplicativo em tela cheia,
-// aparece como um cartão flutuante.
+// Lançador de aplicativos. Brota da barra do monitor ativo ou, sobre um
+// aplicativo em tela cheia, aparece como um cartão flutuante.
 PanelWindow {
   id: root
 
@@ -341,7 +340,7 @@ PanelWindow {
                     Text {
                       text: appRow.newInstance ? "nova"
                         : appRow.workspace > 0
-                        ? (Config.workspaces_labels[appRow.workspace] ?? String(appRow.workspace))
+                        ? Screens.workspaceLabel(appRow.workspace)
                         : "ativo"
                       color: Theme.text
                       font.family: Theme.font_ui

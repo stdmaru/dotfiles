@@ -96,7 +96,8 @@ Button {
 
     onHoveredChanged: {
         if (hovered && root.tooltip) {
-            TooltipManager.show(root, root.tooltip);
+            const screen = Screens.byName(root.Window.window?.screen?.name ?? "") ?? Screens.primary
+            TooltipManager.show(root, root.tooltip, screen);
         } else {
             TooltipManager.hide(root);
         }

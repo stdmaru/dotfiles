@@ -22,39 +22,339 @@ Column {
         font.weight: Font.DemiBold
     }
 
+    // Conexão atual e acesso à internet.
     Rectangle {
+        id: statusCard
+
+        readonly property color stateColor: !Network.online ? Theme.overlay1
+            : Network.internet ? Theme.green
+            : Network.connectivity === "unknown" ? Theme.overlay1
+            : Network.connectivity === "portal" ? Theme.yellow : Theme.red
+
         width: parent.width
-        height: 60
+        height: Network.online ? 92 : 60
         radius: Theme.radius_m
         color: Theme.base
-        Row {
-            anchors.fill: parent
-            anchors.margins: 11
-            spacing: 10
+
+        Behavior on height {
+            NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+        }
+
+        Text {
+            id: statusGlyph
+            x: 12
+            y: 12
+            width: 30
+            height: 36
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            text: Network.connectionKind === "Ethernet" ? "󰈀"
+                : Network.connectionKind === "Wi-Fi" ? "" : "󰈂"
+            color: Network.online ? Theme.blue : Theme.overlay0
+            font.family: Theme.font_nerd
+            font.pixelSize: 26
+        }
+
+        Column {
+            anchors.left: statusGlyph.right
+            anchors.leftMargin: 10
+            anchors.right: statusPill.left
+            anchors.rightMargin: 8
+            anchors.verticalCenter: statusGlyph.verticalCenter
+            spacing: 2
+
             Text {
-                text: Network.connectionKind === "Ethernet" ? "\udb80\ude00" : Network.connectionKind === "Wi-Fi" ? "\uf1eb" : "\udb80\ude02"
-                color: Network.connectionKind === "" ? Theme.overlay0 : Theme.blue
-                font.family: Theme.font_nerd
-                font.pixelSize: 26
-                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width
+                elide: Text.ElideRight
+                text: Network.connectionKind || "Desconectado"
+                color: Theme.text
+                font.family: Theme.font_ui
+                font.pixelSize: 14
             }
-            Column {
-                anchors.verticalCenter: parent.verticalCenter
-                width: parent.width - 95
-                spacing: 2
-                Text {
-                    text: Network.connectionKind || "Desconectado"
-                    color: Theme.text
-                    font.family: Theme.font_ui
-                    font.pixelSize: 14
+
+            Text {
+                width: parent.width
+                elide: Text.ElideRight
+                text: Network.connectionKind === "Wi-Fi" && Network.activeWifiSsid
+                    ? Network.activeWifiSsid : Network.activeConnection
+                color: Theme.subtext0
+                font.family: Theme.font_ui
+                font.pixelSize: 11
+            }
+        }
+
+        // Selo do acesso à internet; um clique verifica de novo.
+        Rectangle {
+            id: statusPill
+            anchors.right: parent.right
+            anchors.rightMargin: 12
+            anchors.verticalCenter: statusGlyph.verticalCenter
+            width: pillRow.implicitWidth + 18
+            height: 24
+            radius: 12
+            color: Theme.alpha(statusCard.stateColor, pillMouse.containsMouse ? 0.24 : 0.15)
+
+            Behavior on color {
+                ColorAnimation { duration: 140 }
+            }
+
+            Row {
+                id: pillRow
+                anchors.centerIn: parent
+                spacing: 6
+
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 7
+                    height: 7
+                    radius: 3.5
+                    color: statusCard.stateColor
+
+                    // Pisca enquanto verifica.
+                    SequentialAnimation on opacity {
+                        running: Network.checkingConnectivity
+                        loops: Animation.Infinite
+                        onRunningChanged: if (!running) parent.opacity = 1
+                        NumberAnimation { to: 0.25; duration: 400 }
+                        NumberAnimation { to: 1; duration: 400 }
+                    }
                 }
+
                 Text {
-                    text: Network.activeConnection
-                    color: Theme.subtext0
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: Network.connectivityLabel
+                    color: statusCard.stateColor
                     font.family: Theme.font_ui
                     font.pixelSize: 11
-                    elide: Text.ElideRight
+                    font.weight: Font.DemiBold
+                }
+            }
+
+            MouseArea {
+                id: pillMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Network.online ? Qt.PointingHandCursor : Qt.ArrowCursor
+                enabled: Network.online
+                onClicked: Network.checkConnectivity()
+            }
+        }
+
+        // Tráfego e latência da conexão.
+        Row {
+            visible: Network.online
+            anchors.left: parent.left
+            anchors.leftMargin: 12
+            anchors.right: parent.right
+            anchors.rightMargin: 12
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 10
+            spacing: 0
+
+            Repeater {
+                model: [
+                    { glyph: "", label: "Download", value: Network.formatRate(Network.rxRate), color: Theme.sky },
+                    { glyph: "", label: "Upload", value: Network.formatRate(Network.txRate), color: Theme.mauve },
+                    { glyph: "", label: "Latência",
+                      value: Network.latencyMs >= 0 ? `${Network.latencyMs} ms` : "--", color: Theme.yellow }
+                ]
+
+                delegate: Row {
+                    id: stat
+                    required property var modelData
+                    width: parent.width / 3
+                    spacing: 7
+
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 22
+                        height: 22
+                        radius: 11
+                        color: Theme.alpha(stat.modelData.color, 0.14)
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: stat.modelData.glyph
+                            color: stat.modelData.color
+                            font.family: Theme.font_awesome
+                            font.weight: Font.Black
+                            font.pixelSize: 9
+                        }
+                    }
+
+                    Column {
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 0
+
+                        Text {
+                            text: stat.modelData.label
+                            color: Theme.overlay1
+                            font.family: Theme.font_ui
+                            font.pixelSize: 9
+                        }
+
+                        Text {
+                            text: stat.modelData.value
+                            color: Theme.text
+                            font.family: Theme.font_ui
+                            font.pixelSize: 11
+                            font.weight: Font.DemiBold
+                            font.features: { "tnum": 1 }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Detalhes da conexão; um clique numa linha copia o valor.
+    Rectangle {
+        id: detailsCard
+
+        property string copiedKey: ""
+
+        readonly property var rows: {
+            const rows = []
+            const device = [Network.activeDevice]
+            if (Network.connectionKind === "Ethernet" && Network.linkSpeed > 0)
+                device.push(Network.linkSpeed >= 1000
+                    ? `${(Network.linkSpeed / 1000).toString().replace(".", ",")} Gb/s`
+                    : `${Network.linkSpeed} Mb/s`)
+            if (Network.connectionKind === "Wi-Fi") {
+                if (Network.wifiBand) device.push(Network.wifiBand)
+                if (Network.wifiSignal >= 0) device.push(`sinal ${Network.wifiSignal}%`)
+            }
+            rows.push({ key: "device", label: "Interface", value: device.filter(Boolean).join(" · "), copy: Network.activeDevice })
+            if (Network.ipv4) rows.push({ key: "ipv4", label: "IPv4", value: Network.ipv4, copy: Network.ipv4.split("/")[0] })
+            if (Network.gateway) rows.push({ key: "gateway", label: "Gateway", value: Network.gateway, copy: Network.gateway })
+            if (Network.dnsServers.length)
+                rows.push({ key: "dns", label: "DNS", value: Network.dnsServers.join(", "), copy: Network.dnsServers.join(" ") })
+            if (Network.ipv6) rows.push({ key: "ipv6", label: "IPv6", value: Network.ipv6, copy: Network.ipv6.split("/")[0] })
+            if (Network.macAddress) rows.push({ key: "mac", label: "MAC", value: Network.macAddress, copy: Network.macAddress })
+            return rows
+        }
+
+        visible: Network.online && Network.activeDevice !== ""
+        width: parent.width
+        height: detailsColumn.implicitHeight + 12
+        radius: Theme.radius_m
+        color: Theme.base
+
+        Timer {
+            id: copiedTimer
+            interval: 1200
+            onTriggered: detailsCard.copiedKey = ""
+        }
+
+        Column {
+            id: detailsColumn
+            x: 6
+            y: 6
+            width: parent.width - 12
+
+            Repeater {
+                model: detailsCard.rows
+
+                delegate: Rectangle {
+                    id: detailRow
+                    required property var modelData
+                    readonly property bool copied: detailsCard.copiedKey === modelData.key
+
+                    width: detailsColumn.width
+                    height: 26
+                    radius: Theme.radius_s
+                    color: rowMouse.containsMouse ? Theme.surface0 : Theme.alpha(Theme.surface0, 0)
+
+                    Behavior on color {
+                        ColorAnimation { duration: 120 }
+                    }
+
+                    Text {
+                        anchors.left: parent.left
+                        anchors.leftMargin: 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: detailRow.modelData.label
+                        color: Theme.overlay1
+                        font.family: Theme.font_ui
+                        font.pixelSize: 11
+                    }
+
+                    Text {
+                        anchors.right: parent.right
+                        anchors.rightMargin: 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - 90
+                        horizontalAlignment: Text.AlignRight
+                        elide: Text.ElideMiddle
+                        text: detailRow.copied ? "Copiado" : detailRow.modelData.value
+                        color: detailRow.copied ? Theme.green : Theme.text
+                        font.family: Theme.font_ui
+                        font.pixelSize: 11
+                    }
+
+                    MouseArea {
+                        id: rowMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            Quickshell.clipboardText = detailRow.modelData.copy
+                            detailsCard.copiedKey = detailRow.modelData.key
+                            copiedTimer.restart()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // VPNs ativas.
+    Rectangle {
+        visible: Network.vpnConnections.length > 0
+        width: parent.width
+        height: 46
+        radius: Theme.radius_m
+        color: Theme.base
+
+        Row {
+            anchors.left: parent.left
+            anchors.leftMargin: 12
+            anchors.right: parent.right
+            anchors.rightMargin: 12
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 10
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 30
+                horizontalAlignment: Text.AlignHCenter
+                text: "\uf3ed"
+                color: Theme.green
+                font.family: Theme.font_awesome
+                font.weight: Font.Black
+                font.pixelSize: 18
+            }
+
+            Column {
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - 40
+                spacing: 1
+
+                Text {
+                    text: Network.vpnConnections.length > 1 ? "VPNs ativas" : "VPN ativa"
+                    color: Theme.text
+                    font.family: Theme.font_ui
+                    font.pixelSize: 12
+                }
+
+                Text {
                     width: parent.width
+                    elide: Text.ElideRight
+                    text: Network.vpnConnections.map(vpn => vpn.type === "wireguard"
+                        ? `${vpn.name} (WireGuard)` : vpn.name).join(" · ")
+                    color: Theme.subtext0
+                    font.family: Theme.font_ui
+                    font.pixelSize: 10
                 }
             }
         }
@@ -92,8 +392,9 @@ Column {
                 }
                 Text {
                     width: parent.width
-                    visible: Network.activeWifiSsid !== ""
-                    text: Network.activeWifiSsid
+                    visible: text !== ""
+                    text: !Network.wifiDeviceAvailable ? "Nenhum adaptador Wi-Fi"
+                        : !Network.wifiEnabled ? "Desligado" : Network.activeWifiSsid
                     color: Theme.subtext0
                     font.family: Theme.font_ui
                     font.pixelSize: 10

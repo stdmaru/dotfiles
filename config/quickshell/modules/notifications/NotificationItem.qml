@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import qs.config
 import qs.controllers
 import Qt5Compat.GraphicalEffects
+import Quickshell.Services.Notifications
 import QtQuick
 import QtQuick.Controls
 
@@ -38,6 +39,8 @@ SwipeDelegate {
         && Notifications.indexOf(Notifications.popups, root.modelData) >= 0
     readonly property bool popupPointerInside: root.scene === "popup"
         && popupHover.hovered
+    // Críticas ficam na tela até serem dispensadas, como pede a especificação.
+    readonly property bool autoExpire: (root.modelData?.urgency ?? 0) !== NotificationUrgency.Critical
 
     onPopupActiveChanged: {
         if (!popupActive) {
@@ -88,7 +91,8 @@ SwipeDelegate {
             ? Math.round(root.modelData.expireTimeout * 1000)
             : 4_000
         onTriggered: {
-            if (!root.popupActive || root.modelData.popupHovered || root.popupPointerInside) {
+            if (!root.popupActive || !root.autoExpire
+                    || root.modelData.popupHovered || root.popupPointerInside) {
                 stop()
                 return
             }
@@ -134,8 +138,29 @@ SwipeDelegate {
         property bool dismissPermanently: false
     }
 
+    // O app atualizou a notificação deste popup: ela fica na tela de novo
+    // pelo tempo inteiro.
+    Connections {
+        target: root.scene === "popup" ? root.modelData : null
+
+        function onPopupTokenChanged() {
+            root.cancelAutomaticExit()
+            if (root.autoExpire && !root.popupPointerInside)
+                timer.restart()
+        }
+    }
+
     Connections {
         target: root.group
+
+        // O app fechou a notificação: o cartão só anima a saída; o
+        // controlador tira a entrada em seguida.
+        function onCloseRequestedChanged() {
+            if (root.group.closeRequested && !root.isExiting) {
+                root.isExiting = true
+                root.exitProgress = 1
+            }
+        }
 
         function onExitRequestedChanged() {
             if (!root.group.exitRequested)
@@ -230,7 +255,7 @@ SwipeDelegate {
         if (inside) {
             timer.stop()
             root.cancelAutomaticExit()
-        } else if (!root.isExiting && (changed || !timer.running)) {
+        } else if (root.autoExpire && !root.isExiting && (changed || !timer.running)) {
             // Restart from the full timeout after the cursor leaves.
             timer.restart()
         }
@@ -312,15 +337,28 @@ SwipeDelegate {
                 anchors.left: parent.left
                 //anchors.verticalCenter: parent.verticalCenter
 
+                // Fontes em ordem de preferência: a imagem do grupo, a da
+                // notificação e o ícone do app. Se uma falha (arquivo apagado,
+                // imagem que o serviço já descartou), tenta a próxima; sem
+                // nenhuma, fica o ícone genérico.
+                readonly property var sources: [root.avatarSource, root.modelData?.image ?? "",
+                    root.modelData?.iconSource ?? ""]
+                    .filter((source, index, list) => source && list.indexOf(source) === index)
+                property int attempt: 0
+                readonly property string currentSource: sources[attempt] ?? ""
+                onSourcesChanged: attempt = 0
+
                 Image {
                     id: img
-                    source: root.avatarSource || root.modelData?.image || ""
+                    source: avatar.currentSource
                     width: avatar.width
                     height: avatar.height
                     sourceSize: Qt.size(Math.ceil(width * 2), Math.ceil(height * 2))
+                    fillMode: Image.PreserveAspectCrop
+                    asynchronous: true
                     smooth: true
                     mipmap: true
-                    //fillMode: Image.PreserveAspectCrop
+                    visible: status === Image.Ready
                     z: 1
 
                     layer.enabled: true
@@ -333,25 +371,9 @@ SwipeDelegate {
                         }
                     }
 
-                    // qsimage URLs are owned by the notification service and
-                    // become invalid after Quickshell restarts. Capture only
-                    // those transient images once, then the controller stores
-                    // a small PNG data payload in the notification history.
                     onStatusChanged: {
-                        if (status !== Image.Ready
-                                || !root.modelData
-                                || root.modelData.imageBase64
-                                || !String(root.modelData.image).startsWith("image://qsimage/"))
-                            return
-
-                        const imageId = `${root.modelData.id}-${root.modelData.createdAt}`
-                        const tempPath = `/tmp/quickshell-notification-image-${imageId}-${Math.random().toString(36).slice(2)}.png`
-                        img.grabToImage(function(result) {
-                            if (result && result.saveToFile(tempPath))
-                                Notifications.captureNotificationImage(root.modelData, tempPath)
-                            else
-                                Notifications.queueTempImageRemoval(tempPath)
-                        }, Qt.size(96, 96))
+                        if (status === Image.Error)
+                            avatar.attempt += 1
                     }
                 }
 
@@ -361,7 +383,7 @@ SwipeDelegate {
                     anchors.centerIn: parent
                     text: "\uf06a"
                     color: Theme.subtext0
-                    visible: !root.avatarSource && !root.modelData?.image
+                    visible: !avatar.currentSource
                 }
             }
 
@@ -561,8 +583,10 @@ SwipeDelegate {
                     wrapMode: Text.WordWrap
                     font.pointSize: 10
                     color: Theme.subtext0
+                    linkColor: Theme.blue
                     leftPadding: 4
                     maximumLineCount: 999
+                    onLinkActivated: link => Qt.openUrlExternally(link)
                     height: collapsedBody.implicitHeight
                         + (implicitHeight - collapsedBody.implicitHeight) * root.expandProgress
                     clip: true

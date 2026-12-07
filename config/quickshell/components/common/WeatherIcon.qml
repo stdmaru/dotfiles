@@ -40,18 +40,31 @@ Item {
   readonly property bool backCloud: condition === "cloudy" || condition === "overcast"
   // Nuvem no alto, com chuva, neve ou névoa embaixo.
   readonly property bool cloudOnTop: ["drizzle", "rain", "storm", "snow", "fog"].includes(condition)
-  // Gotas finas e numerosas; a garoa é mais rala e lenta.
-  readonly property int dropCount: condition === "rain" ? 8
-    : condition === "drizzle" ? 6 : condition === "storm" ? 5 : 0
-  // Quedas por volta do relógio (12 s): ~0,9 s por gota na chuva.
+  // Gotas finas e numerosas; a garoa é mais rala e lenta. Nos ícones
+  // pequenos (barra, listas) caem menos gotas, para cada uma ter espaço.
+  readonly property bool smallRain: s < 40
+  readonly property int dropCount: condition === "rain" ? (smallRain ? 5 : 8)
+    : condition === "drizzle" ? (smallRain ? 4 : 6)
+    : condition === "storm" ? (smallRain ? 3 : 5) : 0
+  // Quedas por volta do relógio (10 s): ~0,8 s por gota na chuva.
   readonly property int dropSpeed: condition === "drizzle" ? 8 : condition === "storm" ? 15 : 13
   // Ordem em que as gotas caem, da esquerda para a direita: intercalada, para
   // a chuva não parecer uma onda, mas com as fases espalhadas por igual
   // (sempre há gotas no alto, no meio e embaixo, num ritmo constante).
-  readonly property var dropOrder: [0, 5, 2, 7, 4, 1, 6, 3]
+  readonly property var dropOrders: ({
+    3: [0, 2, 1],
+    4: [0, 2, 1, 3],
+    5: [0, 3, 1, 4, 2],
+    6: [0, 3, 1, 4, 2, 5],
+    8: [0, 5, 2, 7, 4, 1, 6, 3]
+  })
+  // Inclinação da chuva, em graus. As gotas caem ao longo do próprio eixo,
+  // sem escorregar de lado. Nos ícones pequenos caem retas e alinhadas aos
+  // pixels: um traço inclinado de 1 ou 2 px tremeria a cada quadro.
+  readonly property real dropAngle: smallRain ? 0 : 12
 
   // Duração de uma volta do relógio.
-  readonly property int period: 12000
+  readonly property int period: 10000
   property real phase: 0
 
   implicitWidth: 48
@@ -181,25 +194,43 @@ Item {
     progress: root.roll(3, 0)
   }
 
-  // Gotas
+  // Gotas: traços com a cauda esmaecida, que descem em linha reta na
+  // direção em que apontam.
   Repeater {
     model: root.dropCount
 
     delegate: Rectangle {
+      id: drop
+
       required property int index
-      readonly property int slot: root.dropOrder.filter(order => order < root.dropCount)
-        .indexOf(index)
-      readonly property real progress: root.fall(root.dropSpeed, slot / root.dropCount)
-      width: Math.max(1, root.s * (root.condition === "drizzle" ? 0.018 : 0.022))
-      height: root.s * (root.condition === "drizzle" ? 0.07 : 0.13)
+      readonly property real progress: root.fall(root.dropSpeed,
+        root.dropOrders[root.dropCount][index] / root.dropCount)
+      readonly property real angle: root.dropAngle * Math.PI / 180
+      // Caminho percorrido ao longo do eixo da gota.
+      readonly property real travel: root.s * 0.3
+      readonly property real distance: progress * travel
+      // Ponto de partida, espalhado sob a nuvem; inclinada, a chuva deriva
+      // para a esquerda, então começa um pouco mais à direita.
+      readonly property real startX: root.s * (0.24 + index * 0.52 / Math.max(1, root.dropCount - 1))
+        + travel * Math.sin(angle) / 2 - width / 2
+
+      // Pequenas, traços de pixel inteiro; um traço fracionário fica
+      // borrado e pisca conforme anda.
+      width: root.smallRain ? Math.max(1, Math.round(root.s * 0.045)) : root.s * 0.032
+      height: root.s * (root.condition === "drizzle" ? (root.smallRain ? 0.12 : 0.09)
+        : (root.smallRain ? 0.21 : 0.17))
       radius: width / 2
-      rotation: 15
-      color: root.dropColor
-      // Inclinadas, caem um pouco para a esquerda.
-      x: root.s * (0.2 + index * 0.58 / Math.max(1, root.dropCount - 1))
-        - progress * root.s * 0.05
-      y: root.s * (0.56 + progress * 0.32)
+      rotation: root.dropAngle
+      antialiasing: true
+      x: root.smallRain ? Math.round(startX) : startX - distance * Math.sin(angle)
+      y: root.s * 0.5 + distance * Math.cos(angle)
       opacity: root.fade(progress)
+
+      gradient: Gradient {
+        GradientStop { position: 0; color: Theme.alpha(root.dropColor, root.smallRain ? 0.35 : 0.15) }
+        GradientStop { position: 0.6; color: root.dropColor }
+        GradientStop { position: 1; color: root.dropColor }
+      }
     }
   }
 

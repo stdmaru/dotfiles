@@ -6,15 +6,15 @@ import Quickshell
 // de Preferences (userdata/preferences.json); o resto é fixo aqui.
 Singleton {
     // Monitores
-    // A barra, as notificações e o cartão de login ficam no monitor principal.
-    // Se ele não estiver conectado, o primeiro monitor disponível assume.
+    // A barra completa, as notificações e o cartão de login ficam no monitor
+    // principal; os demais podem exibir a barra reduzida (lançador, workspaces
+    // e relógio) quando bar_show_on_all_screens estiver ativo. Se o principal
+    // não estiver conectado, o primeiro monitor disponível assume.
     readonly property string primary_screen: Preferences.behavior.primaryScreen
+    readonly property bool bar_show_on_all_screens: Preferences.bar.showOnAllScreens
     // Workspaces vazias reservadas para o bloqueio de sessão, por monitor.
     // Precisam existir como regras persistentes no hyprland.lua.
     readonly property var lock_workspaces: ({ "DP-2": 99, "DP-1": 98 })
-    // Workspace para onde cada monitor volta se, ao bloquear, ele já estiver
-    // parado em uma workspace reservada (ex.: desbloqueio anterior incompleto).
-    readonly property var home_workspaces: ({ "DP-2": 1, "DP-1": 10 })
 
     // General
     readonly property string terminal: Preferences.user.terminal || "alacritty"
@@ -77,8 +77,6 @@ Singleton {
     readonly property int notification_panel_left_weight: 2
     readonly property int notification_panel_right_weight: 1
     readonly property int notification_panel_inset: 15
-    // Página de clima da bandeja (a altura vem do conteúdo).
-    readonly property int weather_panel_width: 440
     // Painel do sistema (botão de CPU/RAM/GPU); a altura vem do conteúdo.
     readonly property int system_panel_width: 420
     readonly property int notification_body_max_chars: 600

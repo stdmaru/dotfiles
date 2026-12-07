@@ -1,5 +1,6 @@
 pragma Singleton
 
+import qs.config
 import qs.controllers
 import Quickshell
 import Quickshell.Hyprland
@@ -17,27 +18,37 @@ Singleton {
     // Quanto do lançador está à mostra (0 a 1), para a barra acompanhar.
     property real progress: 0
 
-    function toggle(): void {
+    function toggle(targetScreen): void {
         if (root.open) {
-            close()
-            return
+            if (!targetScreen || targetScreen === root.screen) {
+                close()
+                return
+            }
         }
         if (Session.locked)
             return
-        root.show(Hyprland.focusedWorkspace?.hasFullscreen ?? false)
+        root.show(targetScreen ?? null)
     }
 
     function close(): void {
         root.open = false
     }
 
-    function show(fullscreen: bool): void {
-        root.screen = Screens.byName(Hyprland.focusedMonitor?.name ?? "") ?? Screens.primary
+    function show(targetScreen): void {
+        const resolved = targetScreen
+            ?? Screens.byName(Hyprland.focusedMonitor?.name ?? "")
+            ?? Screens.primary
+        root.screen = resolved
         if (!root.screen)
             return
 
-        // Um aplicativo em tela cheia cobre a barra; brotar dela ficaria solto.
-        root.attached = Screens.isPrimary(root.screen) && !fullscreen
+        const hyprMonitor = Hyprland.monitors.values.find(m => m.name === root.screen.name)
+        const fullscreen = hyprMonitor?.activeWorkspace?.hasFullscreen ?? false
+        const hasBar = Screens.isPrimary(root.screen) || Config.bar_show_on_all_screens
+
+        // Sem barra visível (monitor secundário sem barra ou aplicativo em
+        // tela cheia), o lançador abre como cartão flutuante.
+        root.attached = hasBar && !fullscreen
         root.open = true
     }
 }

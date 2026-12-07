@@ -33,6 +33,7 @@ Singleton {
     property int humidity: 0
     property int windSpeed: 0          // km/h
     property string windDirection: ""
+    property real windDeg: -1          // graus, -1 sem leitura
     property int pressure: 0           // hPa
     property real visibility: 0        // km
     property int cloudiness: 0         // %
@@ -366,6 +367,8 @@ Singleton {
         root.humidity = Math.round(current.humidity)
         root.pressure = Math.round(current.pressure)
         root.windSpeed = Math.round(current.windSpeed)
+        root.windDeg = current.windDeg !== undefined && current.windDeg !== null
+            ? Number(current.windDeg) : -1
         root.windDirection = current.windDeg !== undefined && current.windDeg !== null
             ? root.compassPoint(current.windDeg) : ""
         root.visibility = Math.round(current.visibility * 10) / 10

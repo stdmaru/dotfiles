@@ -31,7 +31,7 @@ ShellRoot {
     }
   }
 
-  // Barra, popups e painel (monitor principal) e moldura (todos).
+  // Barra, moldura (todos os monitores) e popups/painel (monitor principal).
   Variants {
     model: Quickshell.screens
     ScreenWindow {}
@@ -56,8 +56,11 @@ ShellRoot {
     }
   }
 
-  // Dica dos controles da barra, acima dos painéis.
-  TooltipLayer {}
+  // Dica dos controles da barra, acima dos painéis; só existe enquanto visível.
+  LazyLoader {
+    active: TooltipManager.shown
+    TooltipLayer {}
+  }
 
   // Menu contextual (ContextMenu), acima de tudo.
   Variants {
@@ -92,7 +95,7 @@ ShellRoot {
     }
     function toggleWeather(): void {
       if (!Session.locked)
-        Notifications.toggleTray("weather")
+        Notifications.toggleTray("weather", Screens.primary)
     }
     function clear(): void { Notifications.clearAll() }
     function toggleDnd(): void { Preferences.notifications.doNotDisturb = !Preferences.notifications.doNotDisturb }
@@ -103,6 +106,15 @@ ShellRoot {
     // Abre o assistente de serviço e local.
     function setup(): void { WeatherSetup.open() }
     function refresh(): void { Weather.manualRefresh() }
+  }
+
+  IpcHandler {
+    target: "menu"
+    // Abre/fecha uma página do menu do sistema: network | sound | power.
+    function toggle(page: string): void {
+      if (!Session.locked && ["network", "sound", "power"].includes(page))
+        System.menuRequested(page)
+    }
   }
 
   IpcHandler {

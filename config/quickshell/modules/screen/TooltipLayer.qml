@@ -11,7 +11,7 @@ import QtQuick
 PanelWindow {
   id: tipWindow
 
-  screen: Screens.primary
+  screen: TooltipManager.screen ?? Screens.primary
   visible: TooltipManager.shown
   color: "transparent"
   anchors {
@@ -32,7 +32,9 @@ PanelWindow {
 
     readonly property rect anchorRect: TooltipManager.anchorRect
 
-    width: Math.min(320, Math.max(96, textMetrics.advanceWidth + 24))
+    // Arredondada para cima e com folga: na largura exata da medida, o
+    // texto às vezes não cabia por uma fração de pixel e quebrava a linha.
+    width: Math.min(320, Math.max(96, Math.ceil(textMetrics.advanceWidth) + 26))
     height: label.implicitHeight + 18
     x: Math.max(4, Math.min(tipWindow.width - width - 4,
       Math.round(anchorRect.x + (anchorRect.width - width) / 2)))
@@ -49,6 +51,9 @@ PanelWindow {
       font.family: Theme.font_ui
       font.pixelSize: 12
       font.weight: Font.Medium
+      // Algarismos de largura igual: numa contagem ("Aguarde 4:59") a dica
+      // mantém o tamanho e não muda de lugar a cada segundo.
+      font.features: { "tnum": 1 }
     }
 
     Text {
@@ -60,6 +65,7 @@ PanelWindow {
       font.family: Theme.font_ui
       font.pixelSize: 12
       font.weight: Font.Medium
+      font.features: { "tnum": 1 }
       horizontalAlignment: Text.AlignHCenter
       verticalAlignment: Text.AlignVCenter
       wrapMode: Text.Wrap

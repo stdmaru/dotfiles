@@ -12,15 +12,16 @@ Rectangle {
   id: root
 
   required property PanelWindow parentWindow
-  required property TrayMenu trayMenu
+  property TrayMenu trayMenu: null
+  readonly property bool isPrimary: Screens.isPrimary(parentWindow.screen)
 
   property bool systemTrayCollapsed: false
   property real systemTrayProgress: systemTrayCollapsed ? 0 : 1
   readonly property real barBottom: Config.bar_bottom
-  // Botões que abrem a bandeja em cada página.
-  readonly property Item weatherButton: btn
+  // Botões que abrem a bandeja em cada página (clima e recursos apenas no principal).
+  readonly property Item weatherButton: weatherButtonLoader.item
   readonly property Item clockButton: dateButton
-  readonly property Item resourcesButton: systemResources.button
+  readonly property Item resourcesButton: rightControlsLoader.item?.resourcesButton ?? null
 
   anchors {
     top: parent.top
@@ -55,7 +56,7 @@ Rectangle {
     id: rightCorner
     // O menu continua encaixado até terminar de recolher; os popups, até a
     // pilha sumir.
-    docked: systemMenu.panelProgress > 0 || root.rightDocked
+    docked: (systemMenuLoader.item?.panelProgress ?? 0) > 0 || root.rightDocked
     radius: mainRect.radius
   }
 
@@ -68,17 +69,34 @@ Rectangle {
     }
   }
 
-  SystemMenu {
-    id: systemMenu
-    parentWindow: root.parentWindow
-    barBottom: root.barBottom
-    toggleButtons: [networkButton, soundButton, powerButton]
+  Connections {
+    target: System
+    enabled: root.isPrimary
+
+    function onMenuRequested(page: string): void {
+      systemMenuLoader.item?.toggle(page)
+    }
+  }
+
+  Loader {
+    id: systemMenuLoader
+    active: root.isPrimary
+
+    sourceComponent: SystemMenu {
+      parentWindow: root.parentWindow
+      barBottom: root.barBottom
+      toggleButtons: rightControlsLoader.item
+        ? [rightControlsLoader.item.networkButton,
+           rightControlsLoader.item.soundButton,
+           rightControlsLoader.item.powerButton]
+        : []
+    }
   }
 
   Connections {
     target: Session
     function onLockedChanged(): void {
-      if (Session.locked)
+      if (Session.locked && root.trayMenu)
         root.trayMenu.close()
     }
   }
@@ -131,42 +149,49 @@ Rectangle {
             }
             tooltip: "Aplicativos"
             onClicked: {
-              Launcher.toggle()
+              Launcher.toggle(root.parentWindow.screen)
             }
           }
 
-          // Workspaces
-          Workspaces {}
+          // Workspaces dedicadas deste monitor
+          Workspaces {
+            targetScreen: root.parentWindow.screen
+          }
 
-          // Focused window
-          Button {
-            visible: (Hyprland.focusedWorkspace?.toplevels?.values.length ?? 0) > 0
-            iconSource: Utils.getAppIcon(Hyprland.activeToplevel?.wayland?.appId ?? "", "application-x-executable")
-            height: mainRect.height - 6
-            text: Hyprland.activeToplevel?.title ? (Hyprland.activeToplevel.title.length > 60 ?
-                  Hyprland.activeToplevel.title.substring(0, 60) + "…" :
-                  Hyprland.activeToplevel.title) : ""
-            tooltip: Hyprland.activeToplevel?.title ?? ""
+          // Focused window (apenas no monitor principal; não instancia nos secundários)
+          Loader {
+            active: root.isPrimary
+            anchors.verticalCenter: parent.verticalCenter
 
-            // Clique direito: menu contextual da janela em foco.
-            TapHandler {
-              acceptedButtons: Qt.RightButton
-              onTapped: (eventPoint, button) => {
-                const window = Hyprland.activeToplevel
-                if (!window)
-                  return
-                const point = parent.mapToItem(null, eventPoint.position.x, eventPoint.position.y)
-                TooltipManager.hide(parent)
-                ContextMenu.show(root.parentWindow.screen, point.x, point.y, [
-                  { text: "Fechar", icon: "\uf00d", danger: true, action: () => {
-                    if (window.wayland)
-                      window.wayland.close()
-                    else
-                      Hyprland.dispatch(Hyprland.usingLua
-                        ? `hl.dsp.window.close({ window = "address:${window.address}" })`
-                        : `closewindow address:${window.address}`)
-                  } }
-                ])
+            sourceComponent: Button {
+              visible: (Hyprland.focusedWorkspace?.toplevels?.values.length ?? 0) > 0
+              iconSource: Utils.getAppIcon(Hyprland.activeToplevel?.wayland?.appId ?? "", "application-x-executable")
+              height: mainRect.height - 6
+              text: Hyprland.activeToplevel?.title ? (Hyprland.activeToplevel.title.length > 60 ?
+                    Hyprland.activeToplevel.title.substring(0, 60) + "…" :
+                    Hyprland.activeToplevel.title) : ""
+              tooltip: Hyprland.activeToplevel?.title ?? ""
+
+              // Clique direito: menu contextual da janela em foco.
+              TapHandler {
+                acceptedButtons: Qt.RightButton
+                onTapped: (eventPoint, button) => {
+                  const window = Hyprland.activeToplevel
+                  if (!window)
+                    return
+                  const point = parent.mapToItem(null, eventPoint.position.x, eventPoint.position.y)
+                  TooltipManager.hide(parent)
+                  ContextMenu.show(root.parentWindow.screen, point.x, point.y, [
+                    { text: "Fechar", icon: "\uf00d", danger: true, action: () => {
+                      if (window.wayland)
+                        window.wayland.close()
+                      else
+                        Hyprland.dispatch(Hyprland.usingLua
+                          ? `hl.dsp.window.close({ window = "address:${window.address}" })`
+                          : `closewindow address:${window.address}`)
+                    } }
+                  ])
+                }
               }
             }
           }
@@ -182,150 +207,190 @@ Rectangle {
           spacing: 3
           anchors.centerIn: parent
 
-          // Weather
-          Button {
-            id: btn
-            height: mainRect.height - 6
-            tooltip: (Weather.hasData) ? `${Weather.region}, ${Weather.state} - ${Weather.country}\nSensação Térmica — ${Weather.tempFeelsLike}${Config.temperature_metric}\n▲ ${Weather.tempMax}${Config.temperature_metric} ▼ ${Weather.tempMin}${Config.temperature_metric}\n\n${Weather.description}` : ""
-            active: Notifications.trayOpen && Notifications.trayPage === "weather"
-            onClicked: Notifications.toggleTray("weather")
+          // Weather (apenas no monitor principal; evita WeatherIcon animado nos secundários)
+          Loader {
+            id: weatherButtonLoader
+            active: root.isPrimary
+            anchors.verticalCenter: parent.verticalCenter
 
-            contentItem: Row {
-              spacing: 10
+            sourceComponent: Button {
+              id: btn
+              height: mainRect.height - 6
+              tooltip: "Clima"
+              active: Notifications.trayOpen
+                && Notifications.trayPage === "weather"
+                && Notifications.trayScreen === root.parentWindow.screen
+              onClicked: Notifications.toggleTray("weather", root.parentWindow.screen)
 
-              // Na cor da barra.
-              WeatherIcon {
-                visible: Weather.hasData
-                anchors.verticalCenter: parent.verticalCenter
-                width: 26
-                height: 26
-                condition: Weather.condition
-                isDay: Weather.isDay
-                tint: btn.active ? Theme.textStrong : Theme.barText
-              }
+              contentItem: Row {
+                spacing: 10
 
-              Label {
-                visible: !Weather.hasData
-                font.family: Theme.font_nerd
-                font.pixelSize: 28
-                color: btn.active ? Theme.textStrong : Theme.barText
-                text: "\ue347"
-              }
+                // Na cor da barra.
+                WeatherIcon {
+                  visible: Weather.hasData
+                  anchors.verticalCenter: parent.verticalCenter
+                  width: 26
+                  height: 26
+                  condition: Weather.condition
+                  isDay: Weather.isDay
+                  tint: btn.active ? Theme.textStrong : Theme.barText
+                }
 
-              Label {
-                font.family: Theme.font_display
-                font.pixelSize: btn.fontSize
-                color: btn.active ? Theme.textStrong : Theme.barText
-                text: (Weather.hasData) ? `${Weather.tempCurrent}${Config.temperature_metric}` : "\uf141"
+                Label {
+                  visible: !Weather.hasData
+                  font.family: Theme.font_nerd
+                  font.pixelSize: 28
+                  color: btn.active ? Theme.textStrong : Theme.barText
+                  text: "\ue347"
+                }
+
+                Label {
+                  font.family: Theme.font_display
+                  font.pixelSize: btn.fontSize
+                  color: btn.active ? Theme.textStrong : Theme.barText
+                  text: (Weather.hasData) ? `${Weather.tempCurrent}${Config.temperature_metric}` : "\uf141"
+                }
               }
             }
           }
           
-          // Data e hora; abre o painel de notificações
+          // Data e hora; abre o painel de notificações neste monitor
           Button {
             id: dateButton
             height: mainRect.height - 6
-            active: Notifications.trayOpen && Notifications.trayPage === "notifications"
+            active: Notifications.trayOpen
+              && Notifications.trayPage === "notifications"
+              && Notifications.trayScreen === root.parentWindow.screen
             text: {
               const months = ["jan", "fev", "mar", "abr", "mai", "jun",
                               "jul", "ago", "set", "out", "nov", "dez"]
               const now = clock.date
               return `${Qt.formatDateTime(now, "dd")} de ${months[now.getMonth()]} ${Qt.formatDateTime(now, "HH:mm")}`
             }
-            onClicked: Notifications.toggleTray("notifications")
+            onClicked: Notifications.toggleTray("notifications", root.parentWindow.screen)
           }
         }
       }
 
-      // RIGHT
+      // RIGHT (apenas no monitor principal; espaço vazio mantém o relógio centralizado)
       Item {
         Layout.fillWidth: true
         Layout.alignment: Qt.AlignRight
 
-        Row {
-          // Keep every control in the right group on the same vertical axis.
-          // SystemResources derives its height from this row, so an explicit
-          // height also prevents the system tray from changing the row's geometry.
+        Loader {
+          id: rightControlsLoader
+          active: root.isPrimary
           anchors.right: parent.right
           anchors.verticalCenter: parent.verticalCenter
           height: mainRect.height - 6
-          spacing: 3
-          
-          SystemResources {
-            id: systemResources
-          }
 
-          Item {
-            id: systemTrayClip
-            width: systemTrayContent.implicitWidth * root.systemTrayProgress
+          sourceComponent: Row {
+            // Keep every control in the right group on the same vertical axis.
+            // SystemResources derives its height from this row, so an explicit
+            // height also prevents the system tray from changing the row's geometry.
             height: mainRect.height - 6
-            clip: true
+            spacing: 3
 
-            SystemTray {
-              id: systemTrayContent
-              parentWindow: root.parentWindow
-              trayMenu: root.trayMenu
-              width: implicitWidth
-              height: implicitHeight
-              x: -implicitWidth * (1 - root.systemTrayProgress)
-              opacity: root.systemTrayProgress
-            }
-          }
+            readonly property alias resourcesButton: systemResources.button
+            readonly property alias networkButton: networkButton
+            readonly property alias soundButton: soundButton
+            readonly property alias powerButton: powerButton
 
-          // Collapse the application icons in the system tray.
-          Button {
-            height: mainRect.height - 6
-            contentItem: Label {
-              font.family: Theme.font_nerd
-              font.pixelSize: 18
-              color: Theme.textStrong
-              text: root.systemTrayCollapsed ? "\uf053" : "\uf054"
+            SystemResources {
+              id: systemResources
             }
-            tooltip: root.systemTrayCollapsed ? "Expandir ícones da bandeja" : "Recolher ícones da bandeja"
-            onClicked: root.systemTrayCollapsed = !root.systemTrayCollapsed
-          }
 
-          // Network button
-          Button {
-            id: networkButton
-            height: mainRect.height - 6
-            contentItem: Label {
-              font.family: Theme.font_awesome
-              font.pixelSize: 16
-              color: Theme.textStrong
-              text: "\uf6ff"
-            }
-            tooltip: Network.online ? `Rede (${Network.activeConnection})` : "Rede (desconectado)"
-            onClicked: systemMenu.toggle("network")
-          }
-          
-          // Sound button
-          Button {
-            id: soundButton
-            height: mainRect.height - 6
-            contentItem: Label {
-              font.family: Theme.font_awesome
-              font.pixelSize: 16
-              color: Theme.textStrong
-              text: Audio.muted || Audio.volume <= 0 ? "\uf6a9"
-                : Audio.volume < 0.5 ? "\uf027" : "\uf028"
-            }
-            tooltip: Audio.muted ? "Som (silenciado)" : `Som (${Math.round(Audio.volume * 100)}%)`
-            onClicked: systemMenu.toggle("sound")
-          }
+            Item {
+              id: systemTrayClip
+              width: systemTrayContent.implicitWidth * root.systemTrayProgress
+              height: mainRect.height - 6
+              clip: true
 
-          // Turn off button
-          Button {
-            id: powerButton
-            height: mainRect.height - 6
-            contentItem: Label {
-              font.family: Theme.font_awesome
-              font.pixelSize: 16
-              color: Theme.textStrong
-              text: "\uf011"
+              SystemTray {
+                id: systemTrayContent
+                parentWindow: root.parentWindow
+                trayMenu: root.trayMenu
+                width: implicitWidth
+                height: implicitHeight
+                x: -implicitWidth * (1 - root.systemTrayProgress)
+                opacity: root.systemTrayProgress
+              }
             }
-            tooltip: "Energia e sessão"
-            onClicked: systemMenu.toggle("power")
+
+            // Collapse the application icons in the system tray.
+            Button {
+              height: mainRect.height - 6
+              contentItem: Label {
+                font.family: Theme.font_nerd
+                font.pixelSize: 18
+                color: Theme.textStrong
+                text: root.systemTrayCollapsed ? "\uf053" : "\uf054"
+              }
+              tooltip: root.systemTrayCollapsed ? "Expandir ícones da bandeja" : "Recolher ícones da bandeja"
+              onClicked: root.systemTrayCollapsed = !root.systemTrayCollapsed
+            }
+
+            // Network button
+            Button {
+              id: networkButton
+              height: mainRect.height - 6
+              contentItem: Label {
+                font.family: Theme.font_awesome
+                font.pixelSize: 16
+                color: Network.online ? Theme.textStrong : Theme.overlay1
+                text: Network.connectionKind === "Wi-Fi" ? "\uf1eb" : "\uf6ff"
+
+                // Ponto no canto quando a rede está conectada mas sem
+                // internet (vermelho) ou pedindo login (amarelo).
+                Rectangle {
+                  readonly property bool problem: Network.online && Network.connectivity !== "full"
+                    && Network.connectivity !== "unknown"
+                  visible: problem
+                  anchors.right: parent.right
+                  anchors.rightMargin: -2
+                  anchors.bottom: parent.bottom
+                  anchors.bottomMargin: 2
+                  width: 7
+                  height: 7
+                  radius: 3.5
+                  color: Network.connectivity === "portal" ? Theme.yellow : Theme.red
+                  border.width: 1.5
+                  border.color: Theme.crust
+                }
+              }
+              tooltip: !Network.online ? "Rede (desconectado)"
+                : `Rede (${Network.activeConnection} · ${Network.connectivityLabel.toLowerCase()})`
+              onClicked: systemMenuLoader.item?.toggle("network")
+            }
+
+            // Sound button
+            Button {
+              id: soundButton
+              height: mainRect.height - 6
+              contentItem: Label {
+                font.family: Theme.font_awesome
+                font.pixelSize: 16
+                color: Theme.textStrong
+                text: Audio.muted || Audio.volume <= 0 ? "\uf6a9"
+                  : Audio.volume < 0.5 ? "\uf027" : "\uf028"
+              }
+              tooltip: Audio.muted ? "Som (silenciado)" : `Som (${Math.round(Audio.volume * 100)}%)`
+              onClicked: systemMenuLoader.item?.toggle("sound")
+            }
+
+            // Turn off button
+            Button {
+              id: powerButton
+              height: mainRect.height - 6
+              contentItem: Label {
+                font.family: Theme.font_awesome
+                font.pixelSize: 16
+                color: Theme.textStrong
+                text: "\uf011"
+              }
+              tooltip: "Energia e sessão"
+              onClicked: systemMenuLoader.item?.toggle("power")
+            }
           }
         }
       }

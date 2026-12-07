@@ -3,143 +3,67 @@ pragma ComponentBehavior: Bound
 import qs.config
 import qs.controllers
 import qs.components.common as Common
+import Quickshell
 import QtQuick
 import QtQuick.Controls
 
-// Painel que desce da barra, com duas páginas lado a lado: clima à esquerda
-// e, à direita, o histórico de notificações com calendário, clima e mídia.
-// Cada página tem o próprio tamanho; na troca, o painel cresce ou encolhe
-// enquanto o conteúdo desliza para o lado da página nova.
+// Painel que desce da barra, com duas páginas lado a lado no mesmo tamanho:
+// clima à esquerda e o histórico de notificações com calendário, clima e mídia
+// à direita. Na troca, o conteúdo desliza horizontalmente para a página nova.
 Item {
     id: root
 
-    // Barra da qual o painel brota.
+    // Barra da qual o painel brota e monitor onde ele está montado.
     required property Item attachedBar
+    required property ShellScreen targetScreen
     // Botão da barra de cada página ({ weather: item, notifications: item }).
     // Com o painel aberto, um clique neles troca de página em vez de fechar.
     property var pageButtons: ({})
 
-    readonly property var pageOrder: ["weather", "notifications"]
-    // Página na tela e a que está saindo durante a troca. Sem binding com
-    // Notifications.trayPage: showPage() precisa ver a página antiga para
-    // animar a troca.
-    property string shownPage: "notifications"
-    property string previousPage: ""
-    property real pageProgress: 1
+    readonly property bool isActiveOnScreen: Notifications.trayOpen
+        && Notifications.trayScreen === root.targetScreen
+    property bool mounted: false
+
+    // Emitido quando a animação de fechamento termina, permitindo que o
+    // Loader destrua a instância ociosa fora da tela.
+    signal closed()
+
+    // 0 = clima (esquerda), 1 = notificações (direita). Sem binding direto com
+    // Notifications.trayPage para que a troca só ocorra no monitor ativo.
+    property real pageIndex: 1
+    readonly property bool sliding: pageIndex > 0 && pageIndex < 1
+    // Pré-carrega a página inativa de forma assíncrona após abrir a gaveta:
+    // evita instanciar QML no primeiro quadro do deslize horizontal.
+    property bool preloadInactive: false
+    // Transição horizontal entre as páginas (curva "emphasized decelerate").
+    readonly property int slideMs: 420
+    readonly property var slideCurve: [0.05, 0.7, 0.1, 1, 1, 1]
 
     readonly property real maxWidth: root.width - 24
-    readonly property real maxHeight: root.height - root.attachedBar.barBottom - 24
-    readonly property real notificationsWidth: Math.min(Config.notification_panel_max_width, maxWidth)
-    readonly property real notificationsHeight: Math.min(Config.notification_panel_height, maxHeight)
-    readonly property real weatherWidth: Math.min(Config.weather_panel_width, maxWidth)
-    readonly property real weatherHeight: Math.min(weatherPage.implicitHeight
-        + Config.notification_panel_inset * 2, maxHeight)
-    readonly property real pageWidth: shownPage === "weather" ? weatherWidth : notificationsWidth
-    readonly property real pageHeight: shownPage === "weather" ? weatherHeight : notificationsHeight
-    // Tamanho do painel aberto. Fechado, acompanha a página na hora; aberto,
-    // resizeAnimation leva até o tamanho novo.
-    property real panelWidth: 0
-    property real panelHeight: 0
-    // Troca de página: largura e altura juntas numa curva que desacelera
-    // longamente, sem ultrapassar (a "emphasized decelerate" do Material 3).
-    readonly property int morphMs: 450
-    readonly property var morphCurve: [0.05, 0.7, 0.1, 1, 1, 1]
+    readonly property real barBottom: root.attachedBar ? root.attachedBar.barBottom : Config.bar_bottom
+    readonly property real maxHeight: root.height - root.barBottom - 24
+    readonly property real panelWidth: Math.min(Config.notification_panel_max_width, maxWidth)
+    readonly property real panelHeight: Math.min(Config.notification_panel_height, maxHeight)
+    readonly property real pageInnerWidth: Math.max(0, panelWidth - Config.notification_panel_inset * 2)
+    readonly property real pageInnerHeight: Math.max(0, panelHeight - Config.notification_panel_inset * 2)
 
-    onPageWidthChanged: Qt.callLater(root.resize)
-    onPageHeightChanged: Qt.callLater(root.resize)
-    onVisibleChanged: if (!visible) resize()
-
-    function resize(): void {
-        if (!visible) {
-            resizeAnimation.stop()
-            panelWidth = pageWidth
-            panelHeight = pageHeight
-            return
-        }
-        if (panelWidth === pageWidth && panelHeight === pageHeight)
-            return
-        resizeAnimation.stop()
-        widthAnimation.to = pageWidth
-        heightAnimation.to = pageHeight
-        resizeAnimation.start()
+    function indexForPage(page: string): real {
+        return page === "weather" ? 0 : 1
     }
 
-    ParallelAnimation {
-        id: resizeAnimation
-
+    Behavior on pageIndex {
+        enabled: root.mounted
         NumberAnimation {
-            id: widthAnimation
-            target: root
-            property: "panelWidth"
-            duration: root.morphMs
+            duration: root.slideMs
             easing.type: Easing.BezierSpline
-            easing.bezierCurve: root.morphCurve
-        }
-
-        NumberAnimation {
-            id: heightAnimation
-            target: root
-            property: "panelHeight"
-            duration: root.morphMs
-            easing.type: Easing.BezierSpline
-            easing.bezierCurve: root.morphCurve
+            easing.bezierCurve: root.slideCurve
         }
     }
 
-    // Tempo linear da troca; pageOpacity recorta dele as janelas do fade.
-    NumberAnimation {
-        id: pageAnimation
-        target: root
-        property: "pageProgress"
-        from: 0
-        to: 1
-        duration: root.morphMs
-        onFinished: root.previousPage = ""
-    }
-
-    // Fechado, a página só muda; aberto, a troca é animada.
-    function showPage(page: string): void {
-        if (page === shownPage)
-            return
-        if (!visible) {
-            previousPage = ""
-            pageProgress = 1
-            shownPage = page
-            return
-        }
-        pageAnimation.stop()
-        previousPage = shownPage
-        shownPage = page
-        pageProgress = 0
-        pageAnimation.start()
-    }
-
-    // Crossfade rápido com o conteúdo parado, centrado no painel: a página
-    // antiga some nos primeiros 30% e a nova aparece entre 20% e 65%, quando
-    // o painel já está perto do tamanho final.
-    function pageOpacity(page: string): real {
-        let t
-        if (page === shownPage)
-            t = previousPage !== "" ? (pageProgress - 0.2) / 0.45 : 1
-        else if (page === previousPage)
-            t = 1 - pageProgress / 0.3
-        else
-            return 0
-        t = Math.max(0, Math.min(1, t))
-        return t * t * (3 - 2 * t)
-    }
-
-    readonly property bool historyEmptyOrLeaving: {
-        for (let i = 0; i < Notifications.tray.count; ++i) {
-            if (!Notifications.tray.get(i).group.dismissPending)
-                return false
-        }
-        return true
-    }
-    property real expansionProgress: Notifications.trayOpen ? 1 : 0
+    property real expansionProgress: mounted && isActiveOnScreen ? 1 : 0
 
     anchors.fill: parent
-    visible: Notifications.trayOpen || expansionProgress > 0
+    visible: isActiveOnScreen || expansionProgress > 0
 
     Behavior on expansionProgress {
         NumberAnimation {
@@ -148,18 +72,46 @@ Item {
         }
     }
 
+    onExpansionProgressChanged: {
+        if (mounted && !isActiveOnScreen && expansionProgress <= 0)
+            closed()
+    }
+
+    onIsActiveOnScreenChanged: {
+        if (isActiveOnScreen) {
+            notificationsPageLoader.item?.resetCalendar()
+            pageIndex = indexForPage(Notifications.trayPage)
+        }
+    }
+
     Connections {
         target: Notifications
-        function onTrayOpenChanged(): void {
-            if (Notifications.trayOpen)
-                calendarCard.resetToToday()
+        function onTrayPageChanged(): void {
+            if (root.isActiveOnScreen)
+                root.pageIndex = root.indexForPage(Notifications.trayPage)
         }
-        function onTrayPageChanged(): void { root.showPage(Notifications.trayPage) }
+    }
+
+    Timer {
+        id: preloadTimer
+        interval: 120
+        onTriggered: {
+            if (root.isActiveOnScreen)
+                root.preloadInactive = true
+        }
     }
 
     Component.onCompleted: {
-        shownPage = Notifications.trayPage
-        resize()
+        pageIndex = indexForPage(Notifications.trayPage)
+        notificationsPageLoader.item?.resetCalendar()
+        Qt.callLater(() => {
+            if (!root.isActiveOnScreen) {
+                root.closed()
+                return
+            }
+            root.mounted = true
+            preloadTimer.restart()
+        })
     }
 
     // Qualquer clique fora do painel (inclusive na barra) o fecha, exceto nos
@@ -168,7 +120,7 @@ Item {
     MouseArea {
         id: outside
         anchors.fill: parent
-        visible: Notifications.trayOpen
+        visible: root.isActiveOnScreen
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onClicked: mouse => {
             if (mouse.button === Qt.LeftButton) {
@@ -176,12 +128,13 @@ Item {
                     const button = root.pageButtons[page]
                     if (button && button.visible
                             && button.contains(button.mapFromItem(outside, mouse.x, mouse.y))) {
-                        Notifications.toggleTray(page)
+                        Notifications.toggleTray(page, root.targetScreen)
                         return
                     }
                 }
             }
-            Notifications.trayOpen = false
+            if (root.isActiveOnScreen)
+                Notifications.trayOpen = false
         }
     }
 
@@ -210,7 +163,7 @@ Item {
     // ao mouse. Não aceitam clique, que segue para a área de fora.
     Item {
         anchors.fill: parent
-        visible: Notifications.trayOpen
+        visible: root.isActiveOnScreen
 
         Repeater {
             model: {
@@ -246,7 +199,7 @@ Item {
         id: background
 
         x: Math.round((root.width - width) / 2)
-        y: root.attachedBar.barBottom
+        y: root.barBottom
         width: root.panelWidth
         height: root.panelHeight * Math.max(0, root.expansionProgress)
         // Só recorta o conteúdo; o fundo é a silhueta desenhada atrás.
@@ -261,220 +214,265 @@ Item {
             acceptedButtons: Qt.LeftButton | Qt.RightButton
         }
 
-        // Cada página mantém o tamanho final enquanto o painel recortado
-        // cresce ou muda de tamanho, para que nada reflua no meio da animação;
-        // ela fica centrada no painel e desliza na troca.
-        WeatherPage {
-            id: weatherPage
-            width: Math.max(0, root.weatherWidth - Config.notification_panel_inset * 2)
-            height: implicitHeight
-            x: Math.round((background.width - width) / 2)
-            y: Config.notification_panel_inset
-            opacity: root.expansionProgress * root.pageOpacity("weather")
-            visible: opacity > 0
-        }
-
+        // Trilho horizontal com as duas páginas lado a lado (clima à esquerda,
+        // notificações à direita). Cada página mantém o tamanho final enquanto
+        // o painel expande/recolhe ou desliza para os lados; durante o deslize,
+        // cada página é cacheada em textura (layer) para rodar liso sem
+        // redesenhar dezenas de controles por quadro.
         Item {
-            id: panelContent
-            readonly property real gap: 15
-            readonly property real weightSum: Config.notification_panel_left_weight
-                + Config.notification_panel_right_weight
-            width: Math.max(0, root.notificationsWidth - Config.notification_panel_inset * 2)
-            height: Math.max(0, root.notificationsHeight - Config.notification_panel_inset * 2)
-            x: Math.round((background.width - width) / 2)
-            y: Config.notification_panel_inset
-            opacity: root.expansionProgress * root.pageOpacity("notifications")
-            visible: opacity > 0
+            id: pageTrack
+            x: -root.pageIndex * root.panelWidth
+            y: 0
+            width: root.panelWidth * 2
+            height: root.panelHeight
+            opacity: root.expansionProgress
 
-            Item {
-                id: notificationsPane
-                width: (panelContent.width - panelContent.gap)
-                    * Config.notification_panel_left_weight / panelContent.weightSum
-                height: panelContent.height
+            // Página 0: Clima (carregada na abertura se ativa, ou pré-carregada
+            // de forma assíncrona enquanto a gaveta está aberta).
+            Loader {
+                id: weatherPageLoader
+                active: root.pageIndex < 1 || root.preloadInactive
+                asynchronous: root.pageIndex >= 1
+                x: Config.notification_panel_inset
+                y: Config.notification_panel_inset
+                width: root.pageInnerWidth
+                height: root.pageInnerHeight
+                opacity: 1 - root.pageIndex
+                visible: opacity > 0
+                layer.enabled: root.sliding
+                layer.smooth: true
 
-                Column {
-                    anchors.fill: parent
-                    spacing: 12
+                sourceComponent: WeatherPage {
+                    width: weatherPageLoader.width
+                    height: weatherPageLoader.height
+                }
+            }
 
-                    Text {
-                        id: notificationsTitle
-                        text: "Notificações"
-                        font.family: Theme.font_display
-                        font.pixelSize: 18
-                        color: Theme.text
+            // Página 1: Notificações + widgets (carregada na abertura se ativa,
+            // ou pré-carregada de forma assíncrona enquanto a gaveta está aberta).
+            Loader {
+                id: notificationsPageLoader
+                active: root.pageIndex > 0 || root.preloadInactive
+                asynchronous: root.pageIndex <= 0
+                x: root.panelWidth + Config.notification_panel_inset
+                y: Config.notification_panel_inset
+                width: root.pageInnerWidth
+                height: root.pageInnerHeight
+                opacity: root.pageIndex
+                visible: opacity > 0
+                layer.enabled: root.sliding
+                layer.smooth: true
+
+                sourceComponent: Item {
+                    id: panelContent
+                    readonly property real gap: 15
+                    readonly property real weightSum: Config.notification_panel_left_weight
+                        + Config.notification_panel_right_weight
+                    readonly property bool historyEmptyOrLeaving: {
+                        for (let i = 0; i < Notifications.tray.count; ++i) {
+                            if (!Notifications.tray.get(i).group.dismissPending)
+                                return false
+                        }
+                        return true
                     }
 
-                    ListView {
-                        id: notificationList
-                        width: parent.width
-                        height: Math.max(0, parent.height - notificationsTitle.implicitHeight
-                            - notificationActions.height - parent.spacing * 2)
-                        model: Notifications.tray
-                        clip: true
-                        spacing: 0
+                    function resetCalendar(): void {
+                        calendarCard.resetToToday()
+                    }
 
-                        delegate: Item {
-                            id: notificationRow
-                            required property var group
-                            readonly property real rowGap: 6
-                            width: notificationList.width
-                            implicitHeight: notification.implicitHeight + rowGap
-                            // O espaço entre cartões encolhe junto com a
-                            // linha, para a remoção não terminar em um salto.
-                            height: notification.height
-                                + rowGap * Math.max(0, 1 - notification.exitProgress)
-                            clip: true
+                    Component.onCompleted: resetCalendar()
 
-                            NotificationItem {
-                                id: notification
-                                scene: "tray"
-                                group: notificationRow.group
-                                modelData: notificationRow.group.head
-                                width: notificationRow.width
-                            }
-                        }
+                    Item {
+                        id: notificationsPane
+                        width: (panelContent.width - panelContent.gap)
+                            * Config.notification_panel_left_weight / panelContent.weightSum
+                        height: panelContent.height
 
                         Column {
-                            anchors.centerIn: parent
-                            visible: root.historyEmptyOrLeaving
-                            opacity: visible ? 1 : 0
+                            anchors.fill: parent
+                            spacing: 12
 
                             Text {
-                                height: 55
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                font.family: Theme.font_nerd
-                                font.pixelSize: 48
-                                color: Theme.subtext0
-                                text: "\udb84\udde5"
-                            }
-
-                            Text {
-                                anchors.horizontalCenter: parent.horizontalCenter
+                                id: notificationsTitle
+                                text: "Notificações"
                                 font.family: Theme.font_display
-                                font.pixelSize: 14
-                                color: Theme.subtext0
-                                text: "Sem notificações"
-                            }
-
-                            Behavior on opacity {
-                                NumberAnimation{ duration: 180; easing.type: Easing.OutCubic}
-                            }
-                        }
-                    }
-
-                    Row {
-                        id: notificationActions
-                        width: parent.width
-                        height: 34
-                        spacing: 8
-
-                        Row {
-                            id: doNotDisturbControl
-                            width: parent.width - clearButton.width - parent.spacing
-                            height: parent.height
-                            spacing: 8
-
-                            Text {
-                                id: doNotDisturbLabel
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "Não perturbe"
-                                font.family: Theme.font_display
-                                font.pixelSize: 11
+                                font.pixelSize: 18
                                 color: Theme.text
                             }
 
-                            Switch {
-                                id: doNotDisturbSwitch
-                                width: 40
-                                height: parent.height
-                                checked: Notifications.doNotDisturb
-                                onToggled: Preferences.notifications.doNotDisturb = checked
-                                leftPadding: 0
-                                rightPadding: 0
-                                text: ""
-                                contentItem: Item {}
+                            ListView {
+                                id: notificationList
+                                width: parent.width
+                                height: Math.max(0, parent.height - notificationsTitle.implicitHeight
+                                    - notificationActions.height - parent.spacing * 2)
+                                model: Notifications.tray
+                                clip: true
+                                spacing: 0
 
-                                indicator: Rectangle {
-                                    width: 38
-                                    height: 22
-                                    x: doNotDisturbSwitch.leftPadding
-                                    y: (doNotDisturbSwitch.height - height) / 2
-                                    radius: height / 2
-                                    color: doNotDisturbSwitch.checked ? Theme.blue : Theme.surface1
-                                    border.width: doNotDisturbSwitch.checked ? 0 : 1
-                                    border.color: Theme.surface2
+                                delegate: Item {
+                                    id: notificationRow
+                                    required property var group
+                                    readonly property real rowGap: 6
+                                    width: notificationList.width
+                                    implicitHeight: notification.implicitHeight + rowGap
+                                    // O espaço entre cartões encolhe junto com a
+                                    // linha, para a remoção não terminar em um salto.
+                                    height: notification.height
+                                        + rowGap * Math.max(0, 1 - notification.exitProgress)
+                                    clip: true
 
-                                    Behavior on color {
-                                        ColorAnimation { duration: Config.ui_color_ms; easing.type: Easing.OutCubic }
+                                    NotificationItem {
+                                        id: notification
+                                        scene: "tray"
+                                        group: notificationRow.group
+                                        modelData: notificationRow.group.head
+                                        width: notificationRow.width
+                                    }
+                                }
+
+                                Column {
+                                    anchors.centerIn: parent
+                                    visible: panelContent.historyEmptyOrLeaving
+                                    opacity: visible ? 1 : 0
+
+                                    Text {
+                                        height: 55
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        font.family: Theme.font_nerd
+                                        font.pixelSize: 48
+                                        color: Theme.subtext0
+                                        text: "\udb84\udde5"
                                     }
 
-                                    Rectangle {
-                                        width: 16
-                                        height: 16
-                                        y: 3
-                                        x: doNotDisturbSwitch.checked ? parent.width - width - 3 : 3
-                                        radius: width / 2
-                                        color: doNotDisturbSwitch.checked ? Theme.crust : Theme.text
+                                    Text {
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        font.family: Theme.font_display
+                                        font.pixelSize: 14
+                                        color: Theme.subtext0
+                                        text: "Sem notificações"
+                                    }
 
-                                        Behavior on x {
-                                            NumberAnimation { duration: Config.ui_color_ms; easing.type: Easing.OutCubic }
+                                    Behavior on opacity {
+                                        NumberAnimation{ duration: 180; easing.type: Easing.OutCubic}
+                                    }
+                                }
+                            }
+
+                            Row {
+                                id: notificationActions
+                                width: parent.width
+                                height: 34
+                                spacing: 8
+
+                                Row {
+                                    id: doNotDisturbControl
+                                    width: parent.width - clearButton.width - parent.spacing
+                                    height: parent.height
+                                    spacing: 8
+
+                                    Text {
+                                        id: doNotDisturbLabel
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: "Não perturbe"
+                                        font.family: Theme.font_display
+                                        font.pixelSize: 11
+                                        color: Theme.text
+                                    }
+
+                                    Switch {
+                                        id: doNotDisturbSwitch
+                                        width: 40
+                                        height: parent.height
+                                        checked: Notifications.doNotDisturb
+                                        onToggled: Preferences.notifications.doNotDisturb = checked
+                                        leftPadding: 0
+                                        rightPadding: 0
+                                        text: ""
+                                        contentItem: Item {}
+
+                                        indicator: Rectangle {
+                                            width: 38
+                                            height: 22
+                                            x: doNotDisturbSwitch.leftPadding
+                                            y: (doNotDisturbSwitch.height - height) / 2
+                                            radius: height / 2
+                                            color: doNotDisturbSwitch.checked ? Theme.blue : Theme.surface1
+                                            border.width: doNotDisturbSwitch.checked ? 0 : 1
+                                            border.color: Theme.surface2
+
+                                            Behavior on color {
+                                                ColorAnimation { duration: Config.ui_color_ms; easing.type: Easing.OutCubic }
+                                            }
+
+                                            Rectangle {
+                                                width: 16
+                                                height: 16
+                                                y: 3
+                                                x: doNotDisturbSwitch.checked ? parent.width - width - 3 : 3
+                                                radius: width / 2
+                                                color: doNotDisturbSwitch.checked ? Theme.crust : Theme.text
+
+                                                Behavior on x {
+                                                    NumberAnimation { duration: Config.ui_color_ms; easing.type: Easing.OutCubic }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Button {
+                                    id: clearButton
+                                    width: 76
+                                    height: parent.height
+                                    text: "Limpar"
+                                    enabled: Notifications.all.count > 0
+                                    onClicked: Notifications.clearAll()
+
+                                    contentItem: Text {
+                                        text: clearButton.text
+                                        font.family: Theme.font_display
+                                        font.pixelSize: 11
+                                        color: clearButton.enabled
+                                            ? (clearButton.hovered ? Theme.red : Theme.text)
+                                            : Theme.surface2
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                    }
+
+                                    background: Rectangle {
+                                        radius: Theme.radius_s
+                                        color: clearButton.hovered && clearButton.enabled ? Qt.tint(Theme.base, Theme.alpha(Theme.red, 0.12)) : Theme.base
+
+                                        Behavior on color {
+                                            ColorAnimation { duration: Config.ui_color_ms; easing.type: Easing.OutCubic }
                                         }
                                     }
                                 }
                             }
                         }
+                    }
 
-                        Button {
-                            id: clearButton
-                            width: 76
-                            height: parent.height
-                            text: "Limpar"
-                            enabled: Notifications.all.count > 0
-                            onClicked: Notifications.clearAll()
+                    Column {
+                        id: widgetsPane
+                        anchors.right: parent.right
+                        width: (panelContent.width - panelContent.gap)
+                            * Config.notification_panel_right_weight / panelContent.weightSum
+                        height: panelContent.height
+                        spacing: 12
 
-                            contentItem: Text {
-                                text: clearButton.text
-                                font.family: Theme.font_display
-                                font.pixelSize: 11
-                                color: clearButton.enabled
-                                    ? (clearButton.hovered ? Theme.red : Theme.text)
-                                    : Theme.surface2
-                                horizontalAlignment: Text.AlignHCenter
-                                verticalAlignment: Text.AlignVCenter
-                            }
+                        CalendarCard {
+                            id: calendarCard
+                            width: parent.width
+                        }
 
-                            background: Rectangle {
-                                radius: Theme.radius_s
-                                color: clearButton.hovered && clearButton.enabled ? Qt.tint(Theme.base, Theme.alpha(Theme.red, 0.12)) : Theme.base
+                        WeatherCard {
+                            width: parent.width
+                        }
 
-                                Behavior on color {
-                                    ColorAnimation { duration: Config.ui_color_ms; easing.type: Easing.OutCubic }
-                                }
-                            }
+                        MediaCard {
+                            width: parent.width
                         }
                     }
-                }
-            }
-
-            Column {
-                id: widgetsPane
-                anchors.right: parent.right
-                width: (panelContent.width - panelContent.gap)
-                    * Config.notification_panel_right_weight / panelContent.weightSum
-                height: panelContent.height
-                spacing: 12
-
-                CalendarCard {
-                    id: calendarCard
-                    width: parent.width
-                }
-
-                WeatherCard {
-                    width: parent.width
-                }
-
-                MediaCard {
-                    width: parent.width
                 }
             }
         }

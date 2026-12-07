@@ -32,6 +32,10 @@ Singleton {
     // Painel do sistema (botão de CPU/RAM/GPU na barra).
     property bool panelOpen: false
 
+    // Pede à barra do monitor principal que abra (ou feche) uma página do
+    // menu do sistema: "network", "sound" ou "power".
+    signal menuRequested(string page)
+
     // Últimas amostras (0 a 1), da mais antiga para a mais nova.
     readonly property int historyLength: 40
     property var cpuHistory: []

@@ -185,8 +185,29 @@ Item {
           // para o campo de senha ficar centralizado no cartão.
           Item {
             width: parent.width
-            height: statusLine.height
+            height: statusLine.height + blockedSessionText.height
             visible: !Preferences.lock.showUser
+
+            Text {
+              id: blockedSessionText
+              anchors.centerIn: parent
+              height: 20
+              text: "Sessão bloqueada"
+              color: Theme.text
+              font.family: Theme.font_display
+              font.pixelSize: 18
+              horizontalAlignment: Text.AlignHCenter
+            }
+
+            Text {
+              padding: 10
+              anchors.verticalCenter: parent.verticalCenter
+              anchors.right: blockedSessionText.left
+              text: "\uf023"
+              color: Theme.text
+              font.family: Theme.font_nerd
+              font.pixelSize: 28
+            }
           }
 
           TextField {

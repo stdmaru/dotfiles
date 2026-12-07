@@ -61,10 +61,13 @@ do sistema) usam `clipToWorkArea` para a sombra não cair sobre a barra.
 
 ## Monitores
 
-A barra fica em `Config.primary_screen`; se ele não estiver conectado, o
-primeiro monitor assume. As workspaces vazias usadas no bloqueio
-(`Config.lock_workspaces`) precisam existir como regras persistentes no
-`hyprland.lua`.
+A barra completa fica em `Config.primary_screen` (se ele não estiver conectado,
+o primeiro monitor assume). Com "Mostrar em todos os monitores" ativo
+(`Preferences.bar.showOnAllScreens`, padrão desativado), os demais monitores
+exibem uma barra reduzida com lançador, workspaces dedicadas (`1..N` no
+principal, `N+1..2N` no segundo, …) e relógio. As workspaces vazias usadas no
+bloqueio (`Config.lock_workspaces`) precisam existir como regras persistentes
+no `hyprland.lua`.
 
 ## IPC
 
@@ -112,8 +115,7 @@ clima estão vazias.
 
 O botão de clima da barra abre a bandeja direto na página de clima
 (`modules/notifications/WeatherPage.qml`): condição atual, próximas horas,
-detalhes e a previsão de cinco dias. É a mesma bandeja das notificações; com
-ela aberta, o botão de clima e o relógio trocam de página, e o painel muda de
-tamanho enquanto o conteúdo desliza (clima à esquerda, notificações à
-direita). A largura fica em `Config.weather_panel_width`; a altura vem do
-conteúdo.
+detalhes e a previsão de cinco dias. Ela compartilha a mesma gaveta e o mesmo
+tamanho da página de notificações; com ela aberta, o botão de clima e o relógio
+trocam de página deslizando o conteúdo para os lados (clima à esquerda,
+notificações à direita).

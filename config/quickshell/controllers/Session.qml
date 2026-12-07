@@ -82,7 +82,7 @@ Singleton {
             return {
                 monitor: monitor.name,
                 workspace: stuckOnLockWorkspace
-                    ? Number(Config.home_workspaces[monitor.name] ?? 1)
+                    ? Screens.homeWorkspace(monitor.name)
                     : current
             }
         })

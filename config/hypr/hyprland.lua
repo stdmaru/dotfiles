@@ -29,35 +29,121 @@ hl.config({ misc = { session_lock_xray = true } })
 ------------------
 
 -- See https://wiki.hypr.land/Configuring/Basics/Monitors/
-hl.monitor({
-    output   = "DP-1",
-    mode     = "1920x1080@144",
-    position = "0x0",
-    scale    = "1",
-    transform = 1,
-})
-hl.monitor({
-    output   = "HDMI-A-1",
-    disabled = true,
-})
-hl.monitor({
-    output   = "DP-2",
-    mode     = "1920x1080@144",
-    position = "1080x420",
-    scale    = "1",
-})
+local monitor_configs = {
+    {
+        output    = "DP-1",
+        mode      = "1920x1080@144",
+        position  = "0x0",
+        scale     = "1",
+        transform = 1,
+        bitdepth = 8,
+        cm = "srgb",
+    },
+    {
+        output   = "HDMI-A-1",
+        mode     = "3840x2160@60",
+        position = "0x-2160",
+        disabled = true,
+        bitdepth = 8,
+        cm = "srgb",
+    },
+    {
+        output   = "DP-2",
+        mode     = "1920x1080@144",
+        position = "1080x420",
+        scale    = "1",
+        bitdepth = 8,
+        cm = "srgb",
+    },
+}
 
--- Keep the primary workspaces on the landscape display and reserve the
--- persistent default workspace 10 for the portrait display.
-for id = 1, 9 do
-    hl.workspace_rule({ workspace = tostring(id), monitor = "DP-2" })
+for _, cfg in ipairs(monitor_configs) do
+    hl.monitor(cfg)
 end
-hl.workspace_rule({
-    workspace = "10",
-    monitor = "DP-1",
-    default = true,
-    persistent = true,
-})
+
+-- Lê workspacesMax e primaryScreen das preferências do Quickshell para manter
+-- as faixas dedicadas por monitor (1..N, N+1..2N, …) em sincronia com a barra.
+local function read_workspace_prefs()
+    local max_ws = 8
+    local primary = "DP-2"
+    local home = os.getenv("HOME")
+    if not home then return max_ws, primary end
+    local f = io.open(home .. "/.config/quickshell/userdata/preferences.json", "r")
+    if not f then return max_ws, primary end
+    local content = f:read("*a")
+    f:close()
+    local parsed_max = tonumber(content:match('"workspacesMax"%s*:%s*(%d+)'))
+    if parsed_max and parsed_max >= 1 and parsed_max <= 9 then
+        max_ws = parsed_max
+    end
+    local parsed_primary = content:match('"primaryScreen"%s*:%s*"([^"]+)"')
+    if parsed_primary and parsed_primary ~= "" then
+        primary = parsed_primary
+    end
+    return max_ws, primary
+end
+
+local workspaces_per_monitor, primary_monitor = read_workspace_prefs()
+
+-- Mesma ordenação de Screens.ordered: monitor principal primeiro, depois os
+-- demais monitores ativos em ordem alfabética pelo nome.
+local function get_ordered_monitors(primary)
+    local connected = {}
+    if hl.get_monitors then
+        for _, m in ipairs(hl.get_monitors()) do
+            if m.enabled ~= false and m.name and m.name ~= "" then
+                table.insert(connected, m.name)
+            end
+        end
+    end
+    if #connected == 0 then
+        for _, cfg in ipairs(monitor_configs) do
+            if not cfg.disabled then
+                table.insert(connected, cfg.output)
+            end
+        end
+    end
+
+    local ordered = {}
+    local secondary = {}
+    for _, name in ipairs(connected) do
+        if name == primary then
+            table.insert(ordered, 1, name)
+        else
+            table.insert(secondary, name)
+        end
+    end
+    table.sort(secondary)
+    for _, name in ipairs(secondary) do
+        table.insert(ordered, name)
+    end
+    return ordered
+end
+
+local function monitor_workspace_start(mon_name, max_ws, primary)
+    local ordered = get_ordered_monitors(primary)
+    for idx, name in ipairs(ordered) do
+        if name == mon_name then
+            return (idx - 1) * max_ws + 1
+        end
+    end
+    return 1
+end
+
+local active_monitors = get_ordered_monitors(primary_monitor)
+
+for idx, mon in ipairs(active_monitors) do
+    local start_id = (idx - 1) * workspaces_per_monitor + 1
+    local end_id = idx * workspaces_per_monitor
+    for id = start_id, end_id do
+        hl.workspace_rule({
+            workspace = tostring(id),
+            monitor   = mon,
+            default   = (id == start_id),
+        })
+    end
+end
+
 -- Reserved empty workspaces used while the Quickshell session lock is active.
 hl.workspace_rule({ workspace = "98", monitor = "DP-1", persistent = true })
 hl.workspace_rule({ workspace = "99", monitor = "DP-2", persistent = true })
@@ -348,21 +434,60 @@ hl.bind(mainMod .. " + right", hl.dsp.focus({ direction = "right" }))
 hl.bind(mainMod .. " + up",    hl.dsp.focus({ direction = "up" }))
 hl.bind(mainMod .. " + down",  hl.dsp.focus({ direction = "down" }))
 
--- Switch workspaces with mainMod + [0-9]
--- Move active window to a workspace with mainMod + SHIFT + [0-9]
-for i = 1, 10 do
-    local key = i % 10 -- 10 maps to key 0
-    hl.bind(mainMod .. " + " .. key,             hl.dsp.focus({ workspace = i}))
-    hl.bind(mainMod .. " + SHIFT + " .. key,     hl.dsp.window.move({ workspace = i }))
+-- Switch workspaces with mainMod + [1-9] on the monitor under the cursor.
+-- Move active window to a workspace on that monitor with mainMod + SHIFT + [1-9].
+local function resolve_cursor_monitor_target(slot)
+    local mon = (hl.get_monitor_at_cursor and hl.get_monitor_at_cursor())
+        or (hl.get_active_monitor and hl.get_active_monitor())
+    local max_ws, primary = read_workspace_prefs()
+    if slot < 1 or slot > max_ws then
+        return nil, nil
+    end
+    local mon_name = (mon and mon.name) or primary
+    local start_id = monitor_workspace_start(mon_name, max_ws, primary)
+    return mon_name, start_id + (slot - 1)
+end
+
+for slot = 1, 9 do
+    hl.bind(mainMod .. " + " .. slot, function()
+        local mon_name, target = resolve_cursor_monitor_target(slot)
+        if not target then return end
+        hl.dispatch(hl.dsp.focus({ monitor = mon_name }))
+        hl.dispatch(hl.dsp.focus({ workspace = target }))
+    end)
+
+    hl.bind(mainMod .. " + SHIFT + " .. slot, function()
+        local _, target = resolve_cursor_monitor_target(slot)
+        if not target then return end
+        hl.dispatch(hl.dsp.window.move({ workspace = target }))
+    end)
 end
 
 -- Example special workspace (scratchpad)
 --hl.bind(mainMod .. " + S",         hl.dsp.workspace.toggle_special("magic"))
 --hl.bind(mainMod .. " + SHIFT + S", hl.dsp.window.move({ workspace = "special:magic" }))
 
--- Scroll through existing workspaces with mainMod + scroll
-hl.bind(mainMod .. " + mouse_down", hl.dsp.focus({ workspace = "e+1" }))
-hl.bind(mainMod .. " + mouse_up",   hl.dsp.focus({ workspace = "e-1" }))
+-- Scroll through dedicated workspaces on the monitor under the cursor
+local function cycle_cursor_monitor_workspace(delta)
+    local mon = (hl.get_monitor_at_cursor and hl.get_monitor_at_cursor())
+        or (hl.get_active_monitor and hl.get_active_monitor())
+    local max_ws, primary = read_workspace_prefs()
+    local mon_name = (mon and mon.name) or primary
+    local start_id = monitor_workspace_start(mon_name, max_ws, primary)
+    local end_id = start_id + max_ws - 1
+    local active_id = (mon and mon.active_workspace and mon.active_workspace.id) or start_id
+    local target
+    if active_id < start_id or active_id > end_id then
+        target = start_id
+    else
+        target = start_id + ((active_id - start_id + delta) % max_ws)
+    end
+    hl.dispatch(hl.dsp.focus({ monitor = mon_name }))
+    hl.dispatch(hl.dsp.focus({ workspace = target }))
+end
+
+hl.bind(mainMod .. " + mouse_down", function() cycle_cursor_monitor_workspace(1) end)
+hl.bind(mainMod .. " + mouse_up",   function() cycle_cursor_monitor_workspace(-1) end)
 
 -- Move/resize windows with mainMod + LMB/RMB and dragging
 hl.bind(mainMod .. " + mouse:272", hl.dsp.window.drag(),   { mouse = true })

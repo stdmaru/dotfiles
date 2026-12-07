@@ -20,8 +20,7 @@ Item {
     x: dockedRight
         ? parent.width - width - (Config.frame_enabled ? Config.frame_thickness : Config.bar_margin)
         : (parent.width - width) / 2
-    anchors.top: attachedTo.bottom
-    anchors.topMargin: root.attachedTo.barBottom - root.attachedTo.height
+    y: root.attachedTo ? root.attachedTo.barBottom : Config.bar_bottom
     width: Math.min(Preferences.notifications.popupWidth, parent.width - 24)
     // Segue o conteúdo diretamente: os itens já animam a própria altura
     // (entrada, expansão, saída), e uma animação aqui por cima só atrasaria

@@ -4,13 +4,16 @@ import QtQuick.Shapes
 
 // Moldura do modo moldura (Config.frame_enabled): uma única forma que cobre a
 // tela inteira menos um recorte de cantos arredondados, onde ficam as janelas.
-// A faixa superior tem a altura da barra no monitor principal, então a barra
-// é parte da moldura em vez de um retângulo à parte.
+// A faixa superior tem a altura da barra, então a barra é parte da moldura em
+// vez de um retângulo à parte.
 Shape {
   id: root
 
   // Altura da faixa superior.
   property real topBand: Config.frame_thickness
+  // Quanto a borda externa passa da tela. Fora da tela não aparece, mas dá
+  // à sombra (ShadowLayer.bleed) superfície para projetar com força total.
+  property real bleed: 0
   readonly property real side: Config.frame_thickness
   readonly property real radius: Math.max(0, Math.min(Config.frame_corner_radius,
     (hole.right - hole.left) / 2, (hole.bottom - hole.top) / 2))
@@ -31,13 +34,13 @@ Shape {
     // O recorte é um segundo contorno dentro do primeiro.
     fillRule: ShapePath.OddEvenFill
 
-    // Borda externa: a tela inteira.
-    startX: 0
-    startY: 0
-    PathLine { x: root.width; y: 0 }
-    PathLine { x: root.width; y: root.height }
-    PathLine { x: 0; y: root.height }
-    PathLine { x: 0; y: 0 }
+    // Borda externa: a tela inteira, mais a sobra para a sombra.
+    startX: -root.bleed
+    startY: -root.bleed
+    PathLine { x: root.width + root.bleed; y: -root.bleed }
+    PathLine { x: root.width + root.bleed; y: root.height + root.bleed }
+    PathLine { x: -root.bleed; y: root.height + root.bleed }
+    PathLine { x: -root.bleed; y: -root.bleed }
 
     // Recorte arredondado.
     PathMove { x: root.hole.left + root.radius; y: root.hole.top }

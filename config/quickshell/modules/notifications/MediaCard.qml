@@ -6,6 +6,7 @@ import qs.controllers
 import Qt5Compat.GraphicalEffects
 import Quickshell.Services.Mpris
 import QtQuick
+import QtQuick.Effects
 
 // Controle do player MPRIS ativo: capa, faixa, transporte e busca.
 Rectangle {
@@ -59,6 +60,114 @@ Rectangle {
 
     Behavior on color {
         ColorAnimation { duration: Config.ui_color_ms; easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_fast_effect_curve }
+    }
+
+    // Capa da faixa, desfocada, como fundo do cartão. Duas imagens se
+    // alternam para a capa nova surgir sobre a antiga ao trocar de faixa.
+    readonly property string artUrl: activePlayer?.trackArtUrl ?? ""
+    property bool showingFirst: true
+    readonly property Image currentArt: showingFirst ? artFirst : artSecond
+    readonly property bool hasBackdropArt: !!artUrl && currentArt.status === Image.Ready
+
+    function loadArt(): void {
+        if (!root.artUrl || root.currentArt.source.toString() === root.artUrl)
+            return
+        const next = root.showingFirst ? artSecond : artFirst
+        if (next.source.toString() === root.artUrl && next.status === Image.Ready)
+            root.showingFirst = !root.showingFirst
+        else
+            next.source = root.artUrl
+    }
+
+    onArtUrlChanged: loadArt()
+    Component.onCompleted: loadArt()
+
+    Item {
+        id: backdrop
+        anchors.fill: parent
+        opacity: root.hasBackdropArt ? 1 : 0
+        visible: opacity > 0
+
+        Behavior on opacity {
+            NumberAnimation { duration: 400; easing.type: Easing.OutCubic }
+        }
+
+        // Recorta nos cantos arredondados do cartão.
+        layer.enabled: true
+        layer.effect: OpacityMask {
+            maskSource: Rectangle {
+                width: backdrop.width
+                height: backdrop.height
+                radius: root.radius
+            }
+        }
+
+        // Maior que o cartão: o desfoque clareia as bordas da imagem, e essa
+        // parte fica de fora.
+        Item {
+            id: artSource
+            x: -40
+            y: -40
+            width: parent.width + 80
+            height: parent.height + 80
+            visible: false
+            layer.enabled: true
+
+            Image {
+                id: artFirst
+                anchors.fill: parent
+                fillMode: Image.PreserveAspectCrop
+                sourceSize: Qt.size(160, 160)
+                asynchronous: true
+                opacity: root.showingFirst ? 1 : 0
+                onStatusChanged: {
+                    if (status === Image.Ready && !root.showingFirst && source.toString() === root.artUrl)
+                        root.showingFirst = true
+                }
+
+                Behavior on opacity {
+                    NumberAnimation { duration: 500; easing.type: Easing.InOutQuad }
+                }
+            }
+
+            Image {
+                id: artSecond
+                anchors.fill: parent
+                fillMode: Image.PreserveAspectCrop
+                sourceSize: Qt.size(160, 160)
+                asynchronous: true
+                opacity: root.showingFirst ? 0 : 1
+                onStatusChanged: {
+                    if (status === Image.Ready && root.showingFirst && source.toString() === root.artUrl)
+                        root.showingFirst = false
+                }
+
+                Behavior on opacity {
+                    NumberAnimation { duration: 500; easing.type: Easing.InOutQuad }
+                }
+            }
+        }
+
+        MultiEffect {
+            x: artSource.x
+            y: artSource.y
+            width: artSource.width
+            height: artSource.height
+            source: artSource
+            autoPaddingEnabled: false
+            blurEnabled: true
+            blur: 1
+            blurMax: 64
+            saturation: 0.25
+        }
+
+        // Véu na cor do cartão (que acompanha o hover), para o texto e os
+        // controles continuarem legíveis sobre qualquer capa.
+        Rectangle {
+            anchors.fill: parent
+            color: root.color
+            opacity: 0.62
+        }
     }
 
     MouseArea {

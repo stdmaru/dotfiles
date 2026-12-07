@@ -56,6 +56,9 @@ Singleton {
         property int frameCornerRadius: 16
         // Raio das curvas da silhueta dos painéis que brotam da barra.
         property int panelCurve: 30
+        // Exibe uma barra reduzida (lançador, workspaces e relógio) nos
+        // monitores secundários.
+        property bool showOnAllScreens: false
         property bool workspacesShowAll: true
         property int workspacesMax: 7
         // "numbers", "roman" ou "japanese".
@@ -226,6 +229,8 @@ Singleton {
                 {
                     title: "Barra",
                     settings: [
+                        { key: "showOnAllScreens", type: "bool", label: "Mostrar em todos os monitores",
+                          description: "Exibe lançador, workspaces dedicadas e relógio nos monitores secundários." },
                         { key: "height", type: "int", label: "Altura", unit: "px",
                           min: 36, max: 72, step: 2 },
                         { key: "cornerRadius", type: "int", label: "Arredondamento", unit: "px",
@@ -239,6 +244,7 @@ Singleton {
                         { key: "workspacesShowAll", type: "bool", label: "Mostrar todas",
                           description: "Exibe também as workspaces vazias." },
                         { key: "workspacesMax", type: "int", label: "Quantidade",
+                          description: "Por monitor (1–N no principal, N+1–2N no segundo…).",
                           min: 1, max: 9, step: 1 },
                         { key: "workspaceLabels", type: "choice", label: "Rótulos",
                           options: [
@@ -273,7 +279,7 @@ Singleton {
                     settings: [
                         { key: "primaryScreen", type: "choice", optionsFrom: "screens",
                           label: "Monitor principal",
-                          description: "Recebe a barra, as notificações e o cartão de login." }
+                          description: "Recebe a barra completa, as notificações e o cartão de login." }
                     ]
                 },
                 {

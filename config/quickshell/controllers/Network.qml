@@ -38,6 +38,45 @@ Singleton {
     property int wifiPasswordResetVersion: 0
     property string activeConnection: "Sem conexão ativa"
     property string connectionKind: ""
+    // Dispositivo da conexão principal (ex.: enp9s0, wlan0).
+    property string activeDevice: ""
+
+    // Acesso à internet, segundo a verificação do NetworkManager:
+    // full, limited (rede sem internet), portal (login pendente), none ou
+    // unknown (verificação desligada ou ainda não feita).
+    property string connectivity: "unknown"
+    readonly property bool internet: connectivity === "full"
+    property bool checkingConnectivity: false
+    readonly property string connectivityLabel: !online ? "Desconectado"
+        : checkingConnectivity && connectivity === "unknown" ? "Verificando…"
+        : connectivity === "full" ? "Internet"
+        : connectivity === "portal" ? "Login necessário"
+        : connectivity === "limited" ? "Sem internet"
+        : connectivity === "none" ? "Sem internet"
+        : "Desconhecido"
+
+    // VPNs ativas: [{ name, type, device }].
+    property var vpnConnections: []
+
+    // Detalhes do dispositivo principal, lidos enquanto a página está aberta.
+    property string ipv4: ""
+    property string ipv6: ""
+    property string gateway: ""
+    property var dnsServers: []
+    property string macAddress: ""
+    property int linkSpeed: 0          // Mb/s (cabo)
+    property int wifiSignal: -1        // %
+    property string wifiBand: ""       // "2,4 GHz", "5 GHz"…
+    property string wifiRate: ""       // ex.: "540 Mbit/s"
+    property string wifiSecurity: ""
+
+    // Tráfego (bytes/s) e latência (ms, -1 sem resposta) da conexão.
+    property real rxRate: 0
+    property real txRate: 0
+    property int latencyMs: -1
+    property double lastRxBytes: -1
+    property double lastTxBytes: -1
+    property double lastTrafficAt: 0
 
     ListModel {
         id: availableWifiModel
@@ -48,7 +87,10 @@ Singleton {
     onScanWantedChanged: {
         if (root.scanWanted) {
             root.refresh()
+            root.checkConnectivity()
             root.requestWifiScan()
+            root.resetTraffic()
+            latencyPoll.running = true
         } else {
             wifiScanDelay.stop()
             root.expandedWifiSsid = ""
@@ -86,6 +128,64 @@ Singleton {
         wifiPoll.running = true
         connectionPoll.running = true
         savedWifiPoll.running = true
+        connectivityPoll.running = true
+    }
+
+    // Pede ao NetworkManager uma verificação nova de acesso à internet.
+    function checkConnectivity(): void {
+        if (connectivityCheck.running)
+            return
+        root.checkingConnectivity = true
+        connectivityCheck.running = true
+    }
+
+    function parseConnectivity(text): string {
+        const value = String(text ?? "").trim().toLowerCase()
+        return ["full", "limited", "portal", "none"].includes(value) ? value : "unknown"
+    }
+
+    function refreshDetails(): void {
+        if (!root.scanWanted || !root.activeDevice)
+            return
+        detailsPoll.command = ["nmcli", "-t", "-f",
+            "GENERAL.HWADDR,IP4.ADDRESS,IP4.GATEWAY,IP4.DNS,IP6.ADDRESS,CAPABILITIES.SPEED",
+            "device", "show", root.activeDevice]
+        detailsPoll.running = true
+        if (root.connectionKind === "Wi-Fi")
+            wifiDetailsPoll.running = true
+    }
+
+    function clearDetails(): void {
+        root.ipv4 = ""
+        root.ipv6 = ""
+        root.gateway = ""
+        root.dnsServers = []
+        root.macAddress = ""
+        root.linkSpeed = 0
+        root.wifiSignal = -1
+        root.wifiBand = ""
+        root.wifiRate = ""
+        root.wifiSecurity = ""
+    }
+
+    function resetTraffic(): void {
+        root.lastRxBytes = -1
+        root.lastTxBytes = -1
+        root.rxRate = 0
+        root.txRate = 0
+    }
+
+    // Bytes por segundo em texto curto: "1,2 MB/s", "340 KB/s".
+    function formatRate(bytesPerSecond: real): string {
+        const units = ["B/s", "KB/s", "MB/s", "GB/s"]
+        let value = Math.max(0, bytesPerSecond)
+        let unit = 0
+        while (value >= 1000 && unit < units.length - 1) {
+            value /= 1024
+            ++unit
+        }
+        const digits = value < 10 && unit > 0 ? 1 : 0
+        return `${value.toFixed(digits).replace(".", ",")} ${units[unit]}`
     }
 
     function setWifiEnabled(enabled: bool): void {
@@ -536,15 +636,25 @@ Singleton {
 
     Process {
         id: connectionPoll
-        command: ["nmcli", "-t", "-f", "UUID,NAME,TYPE", "connection", "show", "--active"]
+        command: ["nmcli", "-t", "-f", "UUID,NAME,TYPE,DEVICE", "connection", "show", "--active"]
         stdout: StdioCollector {
             onStreamFinished: {
                 const lines = text.trim().split("\n").filter(line => line.length > 0)
                 const connections = lines.map(line => root.splitNmcliFields(line))
-                const wifiLine = connections.find(fields => fields[fields.length - 1] === "802-11-wireless")
-                const wiredLine = connections.find(fields => fields[fields.length - 1] === "802-3-ethernet")
+                const wifiLine = connections.find(fields => fields[2] === "802-11-wireless")
+                const wiredLine = connections.find(fields => fields[2] === "802-3-ethernet")
                 const activeLine = wiredLine ?? wifiLine
                 root.connectionKind = wiredLine ? "Ethernet" : wifiLine ? "Wi-Fi" : ""
+                const device = activeLine ? (activeLine[3] ?? "") : ""
+                if (device !== root.activeDevice) {
+                    root.activeDevice = device
+                    root.clearDetails()
+                    root.resetTraffic()
+                }
+                root.vpnConnections = connections
+                    .filter(fields => ["vpn", "wireguard", "tun"].includes(fields[2]))
+                    .map(fields => ({ name: fields[1], type: fields[2], device: fields[3] ?? "" }))
+                root.refreshDetails()
                 root.activeConnection = activeLine
                     ? activeLine[1]
                     : "Sem conexão ativa"
@@ -601,6 +711,137 @@ Singleton {
                     root.activeWifiSsid = activeNetwork.ssid
 
                 root.updateAvailableWifiNetworks(networks)
+            }
+        }
+    }
+
+    Process {
+        id: connectivityPoll
+        command: ["nmcli", "-t", "-f", "CONNECTIVITY", "general"]
+        environment: ({ LANG: "C", LC_ALL: "C" })
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (!connectivityCheck.running)
+                    root.connectivity = root.parseConnectivity(text)
+            }
+        }
+    }
+
+    Process {
+        id: connectivityCheck
+        command: ["nmcli", "networking", "connectivity", "check"]
+        environment: ({ LANG: "C", LC_ALL: "C" })
+        stdout: StdioCollector {
+            onStreamFinished: root.connectivity = root.parseConnectivity(text)
+        }
+        onExited: root.checkingConnectivity = false
+    }
+
+    Process {
+        id: detailsPoll
+        command: []
+        environment: ({ LANG: "C", LC_ALL: "C" })
+        stdout: StdioCollector {
+            onStreamFinished: {
+                let ipv4 = "", ipv6 = "", gateway = "", mac = "", speed = 0
+                const dns = []
+                for (const line of text.split("\n")) {
+                    if (!line)
+                        continue
+                    const fields = root.splitNmcliFields(line)
+                    const key = fields[0].replace(/\[\d+\]$/, "")
+                    const value = fields.slice(1).join(":").trim()
+                    if (!value || value === "--")
+                        continue
+                    if (key === "GENERAL.HWADDR") mac = value
+                    else if (key === "IP4.ADDRESS" && !ipv4) ipv4 = value
+                    else if (key === "IP4.GATEWAY") gateway = value
+                    else if (key === "IP4.DNS") dns.push(value)
+                    // O endereço global, não o link-local (fe80::).
+                    else if (key === "IP6.ADDRESS" && !ipv6 && !value.toLowerCase().startsWith("fe80"))
+                        ipv6 = value
+                    else if (key === "CAPABILITIES.SPEED") speed = parseInt(value) || 0
+                }
+                root.ipv4 = ipv4
+                root.ipv6 = ipv6
+                root.gateway = gateway
+                root.dnsServers = dns
+                root.macAddress = mac
+                root.linkSpeed = speed
+            }
+        }
+    }
+
+    Process {
+        id: wifiDetailsPoll
+        command: ["nmcli", "-t", "-f", "IN-USE,SIGNAL,FREQ,RATE,SECURITY", "device", "wifi", "list", "--rescan", "no"]
+        environment: ({ LANG: "C", LC_ALL: "C" })
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const line = text.split("\n").find(entry => entry.startsWith("*"))
+                if (!line)
+                    return
+                const fields = root.splitNmcliFields(line)
+                const mhz = parseInt(fields[2]) || 0
+                root.wifiSignal = Number(fields[1]) || 0
+                root.wifiBand = mhz >= 5925 ? "6 GHz" : mhz >= 4900 ? "5 GHz" : mhz > 0 ? "2,4 GHz" : ""
+                root.wifiRate = fields[3] ?? ""
+                root.wifiSecurity = fields[4] === "--" ? "" : (fields[4] ?? "")
+            }
+        }
+    }
+
+    // Tráfego da conexão, a cada segundo enquanto a página está aberta.
+    Timer {
+        interval: 1000
+        repeat: true
+        running: root.scanWanted && root.activeDevice !== ""
+        triggeredOnStart: true
+        onTriggered: {
+            trafficPoll.command = ["cat",
+                `/sys/class/net/${root.activeDevice}/statistics/rx_bytes`,
+                `/sys/class/net/${root.activeDevice}/statistics/tx_bytes`]
+            trafficPoll.running = true
+        }
+    }
+
+    Process {
+        id: trafficPoll
+        command: []
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const values = text.trim().split(/\s+/).map(Number)
+                if (values.length < 2 || values.some(value => !isFinite(value)))
+                    return
+                const now = Date.now()
+                if (root.lastRxBytes >= 0 && now > root.lastTrafficAt) {
+                    const seconds = (now - root.lastTrafficAt) / 1000
+                    root.rxRate = Math.max(0, values[0] - root.lastRxBytes) / seconds
+                    root.txRate = Math.max(0, values[1] - root.lastTxBytes) / seconds
+                }
+                root.lastRxBytes = values[0]
+                root.lastTxBytes = values[1]
+                root.lastTrafficAt = now
+            }
+        }
+    }
+
+    // Latência até a internet, a cada 5 s enquanto a página está aberta.
+    Timer {
+        interval: 5000
+        repeat: true
+        running: root.scanWanted && root.online
+        onTriggered: latencyPoll.running = true
+    }
+
+    Process {
+        id: latencyPoll
+        command: ["ping", "-n", "-q", "-c", "1", "-W", "2", "1.1.1.1"]
+        environment: ({ LANG: "C", LC_ALL: "C" })
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const match = /= [\d.]+\/([\d.]+)\//.exec(text)
+                root.latencyMs = match ? Math.round(Number(match[1])) : -1
             }
         }
     }

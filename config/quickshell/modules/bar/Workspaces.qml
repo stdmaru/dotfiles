@@ -1,6 +1,8 @@
 import qs.config
+import qs.controllers
 import qs.components.common
 import QtQuick
+import Quickshell
 import Quickshell.Hyprland
 
 pragma ComponentBehavior: Bound
@@ -10,95 +12,95 @@ Row {
     spacing: 3
     anchors.verticalCenter: parent.verticalCenter
 
+    required property ShellScreen targetScreen
+
     // CONFIG
     property bool showAll: Config.workspaces_showAll
     property int maxWorkspaces: Config.workspaces_max
     property var labels: Config.workspaces_labels
 
-    // Helpers
-    function workspaceIds() {
-        return Hyprland.workspaces.values.map(ws => ws.id)
+    // Faixa dedicada deste monitor (1..N no principal, N+1..2N no segundo…).
+    readonly property var range: Screens.workspaceRange(root.targetScreen)
+    readonly property int startId: range.start
+    readonly property int endId: range.end
+
+    // Monitor correspondente no Hyprland e sua workspace ativa.
+    readonly property var hyprMonitor: root.targetScreen
+        ? (Hyprland.monitors.values.find(m => m.name === root.targetScreen.name) ?? null)
+        : Hyprland.focusedMonitor
+    readonly property int activeWorkspaceId: hyprMonitor?.activeWorkspace?.id ?? -1
+    readonly property bool numericLabels: !root.labels || Object.keys(root.labels).length === 0
+
+    // Mapa id -> workspace dentro da faixa dedicada deste monitor.
+    readonly property var workspaceMap: {
+        const map = ({})
+        for (const ws of Hyprland.workspaces.values) {
+            if (ws.id >= root.startId && ws.id <= root.endId)
+                map[ws.id] = ws
+        }
+        return map
     }
 
-    function workspaceById(id) {
-        return Hyprland.workspaces.values.find(ws => ws.id === id)
+    // IDs visíveis no modo dinâmico (não vazias + ativa neste monitor).
+    readonly property var dynamicIds: {
+        if (root.showAll)
+            return []
+        const activeId = root.activeWorkspaceId
+        const ids = []
+        for (let id = root.startId; id <= root.endId; id++) {
+            const ws = root.workspaceMap[id]
+            if (ws && (!root.isWorkspaceEmpty(ws) || id === activeId))
+                ids.push(id)
+        }
+        return ids
     }
 
     function dispatchWorkspace(id) {
-        const request = Hyprland.usingLua
-            ? `hl.dsp.focus({ workspace = ${id} })`
-            : `workspace ${id}`
-        Hyprland.dispatch(request)
+        if (root.targetScreen?.name && Hyprland.focusedMonitor?.name !== root.targetScreen.name)
+            Hypr.focusMonitor(root.targetScreen.name)
+        Hypr.focusWorkspace(id)
     }
 
     function isWorkspaceEmpty(ws) {
-        return ws
-            && ws.toplevels
-            && ws.toplevels.values.length === 0
-    }
-
-    function isWorkspaceInRange(ws) {
-        return ws.id >= 1 && ws.id <= maxWorkspaces
+        return !ws
+            || !ws.toplevels
+            || ws.toplevels.values.length === 0
     }
 
     function firstFreeWorkspace() {
-        const used = workspaceIds()
-
-        for (let id = 1; id <= maxWorkspaces; id++) {
-            if (!used.includes(id))
+        for (let id = root.startId; id <= root.endId; id++) {
+            if (!root.workspaceMap[id])
                 return id
         }
-
         return null
     }
 
     function existsEmptyWorkspace() {
-        return Hyprland.workspaces.values.some(ws =>
-            isWorkspaceInRange(ws) && isWorkspaceEmpty(ws)
-        )
-    }
-
-    property var workspaceModel: {
-        // MODO: mostrar todos (1..maxWorkspaces)
-        if (showAll) {
-            return Array.from({ length: maxWorkspaces }, (_, i) => {
-                const id = i + 1
-                return {
-                    id,
-                    real: workspaceById(id) ?? null
-                }
-            })
+        for (let id = root.startId; id <= root.endId; id++) {
+            const ws = root.workspaceMap[id]
+            if (ws && root.isWorkspaceEmpty(ws))
+                return true
         }
-
-        // MODO: dinâmico (não vazias + atual)
-        const focusedId = Hyprland.focusedWorkspace
-            ? Hyprland.focusedWorkspace.id
-            : null
-
-        return Hyprland.workspaces.values
-            .filter(ws =>
-                isWorkspaceInRange(ws) &&
-                (
-                    !isWorkspaceEmpty(ws) ||
-                    ws.id === focusedId
-                )
-            )
-            .map(ws => ({
-                id: ws.id,
-                real: ws
-            }))
+        return false
     }
 
     // WORKSPACES
+    // No modo "mostrar todas", o modelo é o inteiro maxWorkspaces: os botões
+    // são criados uma única vez e nunca recriados a cada troca de workspace.
     Repeater {
-        model: root.workspaceModel
+        model: root.showAll ? root.maxWorkspaces : root.dynamicIds.length
 
         delegate: Button {
-            required property var modelData
+            required property int index
+            readonly property int wsId: root.showAll
+                ? (root.startId + index)
+                : (root.dynamicIds[index] ?? 0)
+            readonly property var ws: root.workspaceMap[wsId] ?? null
 
             // Quadrado, com o rótulo centralizado; medidas do estilo escolhido.
+            // Números de dois dígitos ganham folga horizontal.
             height: Config.workspaces_style.button
-            width: height
+            width: root.numericLabels && wsId >= 10 ? height + 6 : height
             leftPadding: 0
             rightPadding: 0
             fontSize: Config.workspaces_style.size
@@ -107,14 +109,13 @@ Row {
             labelOffsetX: Config.workspaces_style.offsetX
             labelOffsetY: Config.workspaces_style.offsetY
 
-            text: root.labels[modelData.id] ?? String(modelData.id)
+            text: Screens.workspaceLabel(wsId)
             // Workspaces sem janelas ficam esmaecidas.
-            opacity: active || !root.isWorkspaceEmpty(modelData.real ?? { toplevels: { values: [] } }) ? 1 : 0.45
-            active: Hyprland.focusedWorkspace?.id === modelData.id
+            opacity: active || !root.isWorkspaceEmpty(ws) ? 1 : 0.45
+            active: root.activeWorkspaceId === wsId
             onClicked: {
-                if (!Hyprland.focusedWorkspace
-                    || Hyprland.focusedWorkspace.id !== modelData.id)
-                    root.dispatchWorkspace(modelData.id)
+                if (Hyprland.focusedWorkspace?.id !== wsId)
+                    root.dispatchWorkspace(wsId)
             }
         }
     }

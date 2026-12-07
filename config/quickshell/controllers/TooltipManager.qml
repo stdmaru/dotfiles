@@ -9,6 +9,7 @@ Singleton {
 
     property Item activeTarget: null
     property Item displayTarget: null
+    property ShellScreen screen: null
     property string activeText: ""
     property int delay: 350
 
@@ -28,6 +29,7 @@ Singleton {
         hideAnimation.stop()
         root.activeTarget = null
         root.displayTarget = null
+        root.screen = null
         root.shown = false
         root.opacity = 0
     }
@@ -79,13 +81,15 @@ Singleton {
         }
     }
 
-    function show(target, text): void {
+    function show(target, text, targetScreen): void {
         if (!target || !text)
             return
 
+        const resolvedScreen = targetScreen ?? Screens.primary
         const sameTarget = root.activeTarget === target
         root.activeTarget = target
         root.activeText = String(text)
+        root.screen = resolvedScreen
         if (sameTarget && (showTimer.running || root.shown))
             return
 
