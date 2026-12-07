@@ -8,6 +8,7 @@ import Quickshell.Hyprland
 import Quickshell.Wayland
 import QtQuick
 import QtQuick.Controls
+import "Calculator.js" as Calculator
 
 // Lançador de aplicativos. Brota da barra do monitor ativo ou, sobre um
 // aplicativo em tela cheia, aparece como um cartão flutuante.
@@ -45,6 +46,8 @@ PanelWindow {
   }
   readonly property string query: searchField.text.trim()
   readonly property bool commandMode: query.startsWith(">")
+  // Conta digitada na busca (Calculator.js): { text, copy, ... } ou null.
+  readonly property var calc: commandMode ? null : Calculator.evaluate(query)
 
   screen: targetScreen
   visible: (Launcher.open || openProgress > 0) && isTargetScreen
@@ -144,7 +147,7 @@ PanelWindow {
           id: searchField
           width: parent.width
           height: 44
-          placeholderText: "Pesquisar aplicativos…"
+          placeholderText: "Pesquisar aplicativos ou fazer contas…"
           selectByMouse: true
           color: Theme.text
           placeholderTextColor: Theme.overlay0
@@ -161,8 +164,8 @@ PanelWindow {
             Text {
               x: 14
               anchors.verticalCenter: parent.verticalCenter
-              text: root.commandMode ? "\uf120" : "\uf002"
-              color: root.commandMode ? Theme.green : Theme.overlay1
+              text: root.commandMode ? "\uf120" : root.calc ? "\uf1ec" : "\uf002"
+              color: root.commandMode ? Theme.green : root.calc ? Theme.blue : Theme.overlay1
               font.family: Theme.font_awesome
               font.weight: Font.Black
               font.pixelSize: 14
@@ -185,14 +188,73 @@ PanelWindow {
           }
         }
 
+        // Resultado da conta digitada; Enter copia.
+        Rectangle {
+          id: calcCard
+          width: parent.width
+          height: 64
+          visible: root.calc !== null
+          radius: Theme.radius_m
+          color: calcMouse.containsMouse ? Theme.surface1 : Theme.surface0
+
+          Row {
+            anchors.fill: parent
+            anchors.leftMargin: 14
+            anchors.rightMargin: 14
+            spacing: 12
+
+            Text {
+              anchors.verticalCenter: parent.verticalCenter
+              text: "\uf1ec"
+              color: Theme.blue
+              font.family: Theme.font_awesome
+              font.weight: Font.Black
+              font.pixelSize: 20
+            }
+
+            Column {
+              anchors.verticalCenter: parent.verticalCenter
+              width: parent.width - 20 - parent.spacing
+              spacing: 2
+
+              Text {
+                width: parent.width
+                text: root.calc ? `= ${root.calc.text}` : ""
+                color: Theme.text
+                font.family: Theme.font_ui
+                font.pixelSize: 20
+                font.weight: Font.DemiBold
+                elide: Text.ElideRight
+              }
+
+              Text {
+                width: parent.width
+                text: root.calc ? `${root.calc.expression}  ·  Enter copia o resultado` : ""
+                color: Theme.overlay1
+                font.family: Theme.font_ui
+                font.pixelSize: 11
+                elide: Text.ElideMiddle
+              }
+            }
+          }
+
+          MouseArea {
+            id: calcMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            onClicked: root.copyCalc()
+          }
+        }
+
         Item {
           width: parent.width
           height: parent.height - searchField.height - footer.height - parent.spacing * 2
+            - (calcCard.visible ? calcCard.height + parent.spacing : 0)
 
           Column {
             anchors.centerIn: parent
             spacing: 10
-            visible: root.commandMode || (root.query.length > 0 && root.visibleApps.length === 0)
+            visible: root.commandMode || (root.query.length > 0 && root.visibleApps.length === 0 && !root.calc)
 
             Text {
               anchors.horizontalCenter: parent.horizontalCenter
@@ -367,7 +429,8 @@ PanelWindow {
           height: 16
           horizontalAlignment: Text.AlignHCenter
           verticalAlignment: Text.AlignVCenter
-          text: "↑↓ navegar  ·  Enter abrir  ·  Ctrl+Enter nova janela  ·  > comando  ·  Esc fechar"
+          text: root.calc ? "Enter copia o resultado  ·  Ctrl+Enter abre o app selecionado  ·  Esc fechar"
+            : "↑↓ navegar  ·  Enter abrir  ·  Ctrl+Enter nova janela  ·  > comando  ·  = conta  ·  Esc fechar"
           color: Theme.overlay0
           font.family: Theme.font_ui
           font.pixelSize: 10
@@ -534,8 +597,19 @@ PanelWindow {
     if (app)
       activateApp(app, false)
   }
+  // Copia o resultado da conta (sem separador de milhar) e fecha.
+  function copyCalc(): void {
+    if (!root.calc)
+      return
+    Quickshell.clipboardText = root.calc.copy
+    Launcher.close()
+  }
   function submitSearch(forceNew: bool): void {
     const query = searchField.text.trim()
+    if (root.calc && !forceNew) {
+      root.copyCalc()
+      return
+    }
     if (query.startsWith(">")) {
       const command = query.slice(1).trim()
       if (!command) return
