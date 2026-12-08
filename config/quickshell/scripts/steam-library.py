@@ -346,6 +346,7 @@ def library_games(root):
                 "cover": art(cache, appid, "library_600x900.jpg", "library_capsule.jpg"),
                 "header": art(cache, appid, "header.jpg", "library_header.jpg"),
                 "hero": art(cache, appid, "library_hero.jpg"),
+                "logo": art(cache, appid, "logo.png"),
                 "download": download,
                 "achievements": achievement_summary(root, account, appid) if account is not None else None,
             }

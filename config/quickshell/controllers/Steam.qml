@@ -16,7 +16,7 @@ Singleton {
     readonly property string script: Quickshell.shellDir + "/scripts/steam-library.py"
 
     // { appid, name, installed, lastPlayed (ms), playtime (min), size, icon,
-    //   cover, header, hero, download: { status, update, done, total } | null,
+    //   cover, header, hero, logo, download: { status, update, done, total } | null,
     //   achievements: { unlocked, total } | null }
     property var games: []
     readonly property var byAppId: {
@@ -44,6 +44,10 @@ Singleton {
     // Página do jogo na biblioteca da Steam.
     function showInLibrary(appid: string): void {
         Quickshell.execDetached(["steam", `steam://nav/games/details/${appid}`])
+    }
+
+    function openLibrary(): void {
+        Quickshell.execDetached(["steam", "steam://open/games"])
     }
 
     function showDownloads(): void {
@@ -187,7 +191,8 @@ Singleton {
                     icon: file(game.icon),
                     cover: file(game.cover),
                     header: file(game.header),
-                    hero: file(game.hero)
+                    hero: file(game.hero),
+                    logo: file(game.logo)
                 }))
                 root.checkFinished(games)
                 // Evita refazer a lista do lançador quando nada mudou.

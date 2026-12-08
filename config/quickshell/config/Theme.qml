@@ -168,4 +168,6 @@ Singleton {
     // numa célula).
     readonly property string font_nerd_propo: "JetBrainsMono Nerd Font Propo"
     readonly property string font_awesome: "Font Awesome 7 Free"
+    // Ícones de marcas (Steam, Discord...).
+    readonly property string font_brands: "Font Awesome 7 Brands"
 }

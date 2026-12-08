@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 
+import qs.components.common
 import qs.config
 import qs.controllers
 import qs.modules.notifications
@@ -9,9 +10,10 @@ import Quickshell
 import Quickshell.Hyprland
 import QtQuick
 
-// Painel dos monitores secundários: relógio grande, mídia, clima, sistema e
-// calendário sobre o papel de parede. Fica na camada da área de trabalho
-// (atrás das janelas) e se recolhe assim que a workspace ganha uma janela.
+// Painel dos monitores secundários: relógio grande com a data e o clima,
+// mídia, jogos recentes da Steam e sistema sobre o papel de parede. Fica na
+// camada da área de trabalho (atrás das janelas) e se recolhe assim que a
+// workspace ganha uma janela.
 Item {
   id: root
 
@@ -116,15 +118,66 @@ Item {
           }
         }
 
-        Text {
+        // Data e, como na tela de bloqueio, o clima ao lado.
+        Row {
+          id: dateRow
+          readonly property real textSize: Math.round(clockColumn.clockSize * 0.17)
+
           anchors.horizontalCenter: parent.horizontalCenter
-          text: {
-            const label = clock.date.toLocaleDateString(Qt.locale("pt_BR"), "dddd, d 'de' MMMM")
-            return label.charAt(0).toUpperCase() + label.slice(1)
+          spacing: 14
+
+          Text {
+            anchors.verticalCenter: parent.verticalCenter
+            text: {
+              const label = clock.date.toLocaleDateString(Qt.locale("pt_BR"), "dddd, d 'de' MMMM")
+              return label.charAt(0).toUpperCase() + label.slice(1)
+            }
+            color: Theme.wallpaperSubtext
+            font.family: Theme.font_ui
+            font.pixelSize: dateRow.textSize
           }
-          color: Theme.wallpaperSubtext
-          font.family: Theme.font_ui
-          font.pixelSize: Math.round(clockColumn.clockSize * 0.17)
+
+          Rectangle {
+            anchors.verticalCenter: parent.verticalCenter
+            visible: Weather.hasData
+            width: 5
+            height: 5
+            radius: 2.5
+            color: Theme.wallpaperSubtext
+            opacity: 0.6
+          }
+
+          Row {
+            anchors.verticalCenter: parent.verticalCenter
+            visible: Weather.hasData
+            spacing: 8
+
+            WeatherIcon {
+              anchors.verticalCenter: parent.verticalCenter
+              width: Math.round(dateRow.textSize * 1.4)
+              height: width
+              condition: Weather.condition
+              isDay: Weather.isDay
+              animated: root.shown
+            }
+
+            Text {
+              anchors.verticalCenter: parent.verticalCenter
+              text: `${Math.round(Weather.tempCurrent)}°`
+              color: Theme.wallpaperText
+              font.family: Theme.font_display
+              font.pixelSize: dateRow.textSize
+            }
+
+            Text {
+              anchors.verticalCenter: parent.verticalCenter
+              text: Weather.description
+                ? Weather.description.charAt(0).toUpperCase() + Weather.description.slice(1) : ""
+              color: Theme.wallpaperSubtext
+              font.family: Theme.font_ui
+              font.pixelSize: Math.round(dateRow.textSize * 0.8)
+            }
+          }
         }
       }
     }
@@ -148,14 +201,14 @@ Item {
       }
     }
 
-    // Calendário e clima lado a lado.
-    AgendaWeatherCard {
-      id: agenda
+    // Continue jogando (Steam).
+    SteamCard {
+      id: steam
       readonly property real stageValue: root.stage(2)
       width: parent.width
-      targetScreen: root.targetScreen
+      shown: root.shown
       opacity: stageValue
-      transform: Translate { y: (1 - agenda.stageValue) * 28 }
+      transform: Translate { y: (1 - steam.stageValue) * 28 }
     }
 
     SystemCard {
