@@ -34,9 +34,10 @@ PanelWindow {
   // Monitores secundários: painel de widgets enquanto a workspace está vazia.
   Loader {
     anchors.fill: parent
-    active: Config.secondary_widgets && !Screens.isPrimary(win.targetScreen)
+    active: !Screens.isPrimary(win.targetScreen)
     sourceComponent: SecondaryWidgets {
       targetScreen: win.targetScreen
+      allowed: Config.secondary_widgets
     }
   }
 }

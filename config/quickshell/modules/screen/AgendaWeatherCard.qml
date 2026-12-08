@@ -9,8 +9,7 @@ import QtQuick
 
 // Calendário e clima num cartão só (painel dos monitores secundários): o
 // mês à esquerda, com células do tamanho de sempre em vez de esticadas, e o
-// clima à direita, com a previsão em lista. Clicar no clima abre a página de
-// clima da bandeja.
+// clima à direita, com a previsão em lista.
 Rectangle {
   id: root
 
@@ -60,21 +59,6 @@ Rectangle {
     x: divider.x + 1
     width: parent.width - x
     height: parent.height
-
-    Rectangle {
-      anchors.fill: parent
-      anchors.margins: 4
-      radius: Theme.radius_s
-      color: weatherMouse.containsMouse ? Theme.alpha(Theme.text, 0.04) : "transparent"
-    }
-
-    MouseArea {
-      id: weatherMouse
-      anchors.fill: parent
-      hoverEnabled: true
-      cursorShape: Qt.PointingHandCursor
-      onClicked: Notifications.toggleTray("weather", root.targetScreen)
-    }
 
     Column {
       x: 16

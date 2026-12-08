@@ -31,12 +31,26 @@ Singleton {
 
     // Painel do sistema (botão de CPU/RAM/GPU na barra).
     property bool panelOpen: false
+    // Outros que mostram processos e discos (cartão dos monitores
+    // secundários); cada um soma 1 enquanto está à mostra.
+    property int detailUsers: 0
+    readonly property bool detailActive: panelOpen || detailUsers > 0
 
     // Últimas amostras (0 a 1), da mais antiga para a mais nova.
     readonly property int historyLength: 40
     property var cpuHistory: []
     property var memHistory: []
     property var gpuHistory: []
+
+    // Rede: bytes por segundo somados das interfaces físicas, com histórico
+    // em bytes por segundo (sem escala).
+    property real netRx
+    property real netTx
+    property var netRxHistory: []
+    property var netTxHistory: []
+    property real lastNetRx: -1
+    property real lastNetTx: -1
+    property real lastNetTime: 0
 
     // Identificação da máquina, lida uma vez.
     property string hostname: ""
@@ -47,28 +61,45 @@ Singleton {
     property real uptimeSec: 0
     property var loadAvg: [0, 0, 0]
 
-    // Só atualizados com o painel aberto: processos que mais usam CPU
-    // (agrupados pelo nome) e sistemas de arquivos montados.
+    // Só atualizados com o painel aberto ou o cartão dos secundários à
+    // mostra: processos que mais usam CPU (agrupados pelo nome) e sistemas
+    // de arquivos montados.
     property var topProcesses: []   // { name, cpu (0-1 do total), mem (MiB), count }
     // Ordem dos processos: "cpu" ou "mem".
     property string processSort: "cpu"
     // Todos os grupos da última leitura; trocar a ordem não espera o top.
     property var processGroups: []
+    // Os 20 primeiros na ordem atual (o cartão dos secundários mostra quantos
+    // couberem); topProcesses são os 5 do painel.
+    property var sortedProcesses: []
     property var disks: []          // { mount, size, used } em bytes
 
     onProcessSortChanged: sortProcesses()
 
     function sortProcesses(): void {
         const byMem = processSort === "mem"
-        topProcesses = processGroups.slice()
+        sortedProcesses = processGroups.slice()
             .sort((a, b) => byMem ? b.mem - a.mem || b.cpu - a.cpu : b.cpu - a.cpu || b.mem - a.mem)
-            .slice(0, 5)
+            .slice(0, 20)
+        topProcesses = sortedProcesses.slice(0, 5)
     }
 
     function pushHistory(list: var, value: real): var {
         const next = list.slice(-(historyLength - 1))
         next.push(Math.max(0, Math.min(1, value)))
         return next
+    }
+
+    function pushRaw(list: var, value: real): var {
+        const next = list.slice(-(historyLength - 1))
+        next.push(Math.max(0, value))
+        return next
+    }
+
+    function formatRate(bytesPerSec: real): string {
+        if (bytesPerSec < 1024)
+            return `${Math.round(bytesPerSec)} B/s`
+        return `${formatBytes(bytesPerSec)}/s`
     }
 
     function formatBytes(bytes: real): string {
@@ -110,6 +141,7 @@ Singleton {
             sensors.running = true;
             loadavg.reload();
             uptime.reload();
+            netdev.reload();
         }
     }
 
@@ -123,11 +155,13 @@ Singleton {
             root.memHistory = root.pushHistory(root.memHistory, root.memPerc);
             if (root.gpuType !== "NONE")
                 root.gpuHistory = root.pushHistory(root.gpuHistory, root.gpuPerc);
+            root.netRxHistory = root.pushRaw(root.netRxHistory, root.netRx);
+            root.netTxHistory = root.pushRaw(root.netTxHistory, root.netTx);
         }
     }
 
     Timer {
-        running: root.panelOpen
+        running: root.detailActive
         interval: 3_000
         repeat: true
         triggeredOnStart: true
@@ -135,7 +169,7 @@ Singleton {
     }
 
     Timer {
-        running: root.panelOpen
+        running: root.detailActive
         interval: 30_000
         repeat: true
         triggeredOnStart: true
@@ -146,6 +180,32 @@ Singleton {
         onLoaded: root.loadAvg = text().split(" ").slice(0, 3).map(Number) }
     FileView { id: uptime; path: "/proc/uptime"
         onLoaded: root.uptimeSec = parseFloat(text().split(" ")[0]) || 0 }
+    // Ignora loopback, pontes e túneis (o tráfego deles já passa pela placa).
+    FileView {
+        id: netdev
+        path: "/proc/net/dev"
+        onLoaded: {
+            let rx = 0;
+            let tx = 0;
+            for (const line of text().split("\n").slice(2)) {
+                const match = line.match(/^\s*([^:\s]+):\s*(.*)$/);
+                if (!match || /^(lo|veth|docker|br-|virbr|vnet|tun|tap|netbird|tailscale|wg)/.test(match[1]))
+                    continue;
+                const cols = match[2].trim().split(/\s+/).map(Number);
+                rx += cols[0] || 0;
+                tx += cols[8] || 0;
+            }
+            const now = Date.now();
+            if (root.lastNetRx >= 0 && now > root.lastNetTime) {
+                const seconds = (now - root.lastNetTime) / 1000;
+                root.netRx = Math.max(0, rx - root.lastNetRx) / seconds;
+                root.netTx = Math.max(0, tx - root.lastNetTx) / seconds;
+            }
+            root.lastNetRx = rx;
+            root.lastNetTx = tx;
+            root.lastNetTime = now;
+        }
+    }
     FileView { path: "/proc/sys/kernel/hostname"; onLoaded: root.hostname = text().trim() }
     FileView { path: "/proc/sys/kernel/osrelease"; onLoaded: root.kernel = text().trim() }
     FileView {

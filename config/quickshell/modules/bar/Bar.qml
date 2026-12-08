@@ -263,10 +263,31 @@ Rectangle {
         }
       }
 
-      // RIGHT (apenas no monitor principal; espaço vazio mantém o relógio centralizado)
+      // RIGHT (controles completos só no monitor principal; nos secundários,
+      // o botão do painel de widgets)
       Item {
         Layout.fillWidth: true
         Layout.alignment: Qt.AlignRight
+
+        Loader {
+          active: !root.isPrimary
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+
+          sourceComponent: Button {
+            height: mainRect.height - 6
+            // Grade de blocos; apagada enquanto o painel está oculto.
+            contentItem: Label {
+              font.family: Theme.font_awesome
+              font.pixelSize: 16
+              color: Config.secondary_widgets ? Theme.textStrong : Theme.overlay1
+              text: "\uf009"
+            }
+            tooltip: Config.secondary_widgets ? "Ocultar widgets" : "Mostrar widgets"
+            tooltipScreen: root.parentWindow.screen
+            onClicked: Preferences.behavior.secondaryWidgets = !Preferences.behavior.secondaryWidgets
+          }
+        }
 
         Loader {
           id: rightControlsLoader

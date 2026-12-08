@@ -1,5 +1,6 @@
 import qs.config
 import qs.controllers
+import Quickshell
 import QtQuick
 import QtQuick.Controls
 
@@ -9,6 +10,8 @@ Button {
     property int fontSize: 14
     property bool active: false
     property string tooltip
+    // Monitor da dica; vazio = o da janela do Quickshell que contém o botão.
+    property var tooltipScreen: null
 
     // Left icon
     property string iconSource: ""
@@ -96,7 +99,10 @@ Button {
 
     onHoveredChanged: {
         if (hovered && root.tooltip) {
-            const screen = Screens.byName(root.Window.window?.screen?.name ?? "") ?? Screens.primary
+            // QsWindow dá o ShellScreen da janela; o screen do QQuickWindow
+            // (Window.window) volta o principal nas barras secundárias.
+            const screen = root.tooltipScreen ?? root.QsWindow.window?.screen
+                ?? Screens.byName(root.Window.window?.screen?.name ?? "") ?? Screens.primary
             TooltipManager.show(root, root.tooltip, screen);
         } else {
             TooltipManager.hide(root);

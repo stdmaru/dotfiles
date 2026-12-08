@@ -16,13 +16,16 @@ Item {
   id: root
 
   required property ShellScreen targetScreen
+  // Preferência do painel (botão na barra dos secundários); desligado, o
+  // painel se recolhe como quando a workspace ganha uma janela.
+  property bool allowed: true
 
   readonly property var hyprMonitor: Hyprland.monitors.values.find(m => m.name === targetScreen?.name) ?? null
   readonly property int workspaceId: hyprMonitor?.activeWorkspace?.id ?? -1
   // Workspace vazia (minimizadas não contam): o painel aparece.
   readonly property bool empty: !Hyprland.toplevels.values.some(toplevel =>
     toplevel.workspace?.id === root.workspaceId && !Hypr.isMinimized(toplevel.address))
-  readonly property bool shown: empty && !Session.locked
+  readonly property bool shown: allowed && empty && !Session.locked
 
   // 0 = recolhido, 1 = à mostra. Cada bloco entra um pouco depois do anterior.
   property real reveal: shown ? 1 : 0
@@ -90,6 +93,7 @@ Item {
             color: Theme.wallpaperText
             font.family: Theme.font_display
             font.pixelSize: clockColumn.clockSize
+            renderType: Text.CurveRendering
           }
 
           Text {
@@ -98,6 +102,7 @@ Item {
             color: Theme.blue
             font.family: Theme.font_display
             font.pixelSize: clockColumn.clockSize
+            renderType: Text.CurveRendering
           }
 
           Text {
@@ -107,6 +112,7 @@ Item {
             font.family: Theme.font_ui
             font.weight: Font.Light
             font.pixelSize: clockColumn.clockSize
+            renderType: Text.CurveRendering
           }
         }
 
@@ -154,147 +160,12 @@ Item {
 
     SystemCard {
       id: system
+      shown: root.shown
       readonly property real stageValue: root.stage(3)
       width: parent.width
       opacity: stageValue
       transform: Translate { y: (1 - system.stageValue) * 28 }
     }
 
-  }
-
-  // Uso de CPU, RAM e GPU com o histórico recente; abre o painel do sistema.
-  component SystemCard: Rectangle {
-    id: card
-
-    readonly property bool hasGpu: System.gpuType !== "NONE"
-
-    height: rows.implicitHeight + 28
-    radius: Theme.radius_m
-    color: cardMouse.pressed ? Theme.basePressed : cardMouse.containsMouse ? Theme.baseHover : Theme.base
-
-    MouseArea {
-      id: cardMouse
-      anchors.fill: parent
-      hoverEnabled: true
-      cursorShape: Qt.PointingHandCursor
-      onClicked: System.panelOpen = !System.panelOpen
-    }
-
-    Column {
-      id: rows
-      x: 14
-      y: 14
-      width: parent.width - 28
-      spacing: 10
-
-      Item {
-        width: parent.width
-        height: 18
-
-        Text {
-          text: "Sistema"
-          color: Theme.text
-          font.family: Theme.font_ui
-          font.pixelSize: 13
-          font.weight: Font.DemiBold
-        }
-
-        Text {
-          anchors.right: parent.right
-          text: `ligado há ${System.formatUptime(System.uptimeSec)}`
-          color: Theme.overlay1
-          font.family: Theme.font_ui
-          font.pixelSize: 11
-        }
-      }
-
-      UsageRow {
-        label: "CPU"
-        value: System.cpuPerc
-        history: System.cpuHistory
-        accent: Theme.blue
-        detail: System.cpuTemp > 0 ? `${Math.round(System.cpuTemp)}${Config.temperature_metric}` : ""
-      }
-
-      UsageRow {
-        label: "RAM"
-        value: System.memPerc
-        history: System.memHistory
-        accent: Theme.mauve
-        detail: {
-          const used = System.formatKib(System.memUsed)
-          return `${used.value.toFixed(1)} ${used.unit}`
-        }
-      }
-
-      UsageRow {
-        visible: card.hasGpu
-        label: "GPU"
-        value: System.gpuPerc
-        history: System.gpuHistory
-        accent: Theme.green
-        detail: System.gpuTemp > 0 ? `${Math.round(System.gpuTemp)}${Config.temperature_metric}` : ""
-      }
-    }
-  }
-
-  component UsageRow: Item {
-    id: usage
-
-    property string label: ""
-    property real value: 0
-    property var history: []
-    property color accent: Theme.blue
-    property string detail: ""
-
-    width: parent?.width ?? 0
-    height: 30
-
-    Text {
-      id: usageLabel
-      width: 38
-      anchors.verticalCenter: parent.verticalCenter
-      text: usage.label
-      color: Theme.subtext0
-      font.family: Theme.font_ui
-      font.pixelSize: 11
-      font.weight: Font.DemiBold
-    }
-
-    Sparkline {
-      anchors.left: usageLabel.right
-      anchors.right: usageValue.left
-      anchors.rightMargin: 12
-      anchors.verticalCenter: parent.verticalCenter
-      height: 26
-      values: usage.history
-      capacity: System.historyLength
-      color: usage.accent
-    }
-
-    Column {
-      id: usageValue
-      width: 66
-      anchors.right: parent.right
-      anchors.verticalCenter: parent.verticalCenter
-
-      Text {
-        anchors.right: parent.right
-        text: `${Math.round(usage.value * 100)}%`
-        color: usage.value >= 0.92 ? Theme.red : usage.value >= 0.8 ? Theme.yellow : Theme.text
-        font.family: Theme.font_ui
-        font.pixelSize: 13
-        font.weight: Font.DemiBold
-      }
-
-      Text {
-        anchors.right: parent.right
-        visible: usage.detail.length > 0
-        text: usage.detail
-        color: Theme.overlay1
-        font.family: Theme.font_ui
-        font.pixelSize: 10
-      }
-    }
   }
 }
