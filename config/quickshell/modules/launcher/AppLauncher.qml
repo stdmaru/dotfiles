@@ -97,7 +97,7 @@ PanelWindow {
   Behavior on openProgress {
     NumberAnimation {
       duration: Config.motion_fast_spatial_ms
-      easing.type: Easing.OutCubic
+      easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve
     }
   }
 
@@ -139,7 +139,7 @@ PanelWindow {
           // Sai com um leve passo além do ponto; volta desacelerando, como
           // um disco assentando na capa.
           duration: gameSleeve.shown ? 420 : 300
-          easing.type: gameSleeve.shown ? Easing.OutBack : Easing.OutQuart
+          easing.type: Easing.BezierSpline; easing.bezierCurve: gameSleeve.shown ? Config.motion_pop_curve : Config.motion_standard_curve
           easing.overshoot: 0.9
         }
       }
@@ -398,7 +398,7 @@ PanelWindow {
             model: root.visibleApps
             currentIndex: root.selectedIndex
             opacity: root.listReady ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+            Behavior on opacity { NumberAnimation { duration: Config.ms(150); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve } }
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar {
               policy: ScrollBar.AsNeeded
@@ -485,7 +485,7 @@ PanelWindow {
                       height: parent.height
                       radius: parent.radius
                       color: appRow.download?.status === "running" ? Theme.blue : Theme.overlay1
-                      Behavior on width { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
+                      Behavior on width { NumberAnimation { duration: Config.ms(300); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve } }
                     }
                   }
                 }
@@ -696,7 +696,7 @@ PanelWindow {
     for (const window of windows) {
       const appId = window.wayland?.appId ?? ""
       if (!appId) continue
-      const game = Steam.enabled ? Steam.gameForWindow(appId) : null
+      const game = Steam.enabled ? Steam.gameForToplevel(window) : null
       // Janelas de jogos não pertencem ao .desktop da Steam.
       const entry = game || Steam.appIdFromWindow(appId) ? null : DesktopEntries.heuristicLookup(appId)
       const groupId = game ? `steam:${game.appid}` : entry?.id ? normalize(entry.id) : normalize(appId)
@@ -710,7 +710,7 @@ PanelWindow {
         name: window.title || game?.name || entry?.name || appId,
         subtitle: game ? `${game.name} · Steam` : entry?.name || entry?.genericName || "Em execução",
         keywords: game ? "steam jogo game" : "",
-        icon: Utils.getAppIcon(appId, "application-x-executable"),
+        icon: game ? game.icon || game.header : Utils.getAppIcon(appId, "application-x-executable"),
         running: true,
         newInstance: false,
         workspace: workspaceId,
@@ -732,9 +732,7 @@ PanelWindow {
 
     // Abertos em outros monitores vêm logo depois, antes dos demais. Jogos
     // entram pelo appid ("steam:1234").
-    const runningGames = new Set(Hyprland.toplevels.values
-      .map(window => Steam.appIdFromWindow(window.wayland?.appId ?? ""))
-      .filter(id => id))
+    const runningGames = new Set(Object.keys(Steam.runningGames))
     const keyOf = app => app.steamAppId ? `steam:${app.steamAppId}` : normalize(app.entry.id)
     const openElsewhere = new Set(Hyprland.toplevels.values
       .map(window => DesktopEntries.heuristicLookup(window.wayland?.appId ?? "")?.id)

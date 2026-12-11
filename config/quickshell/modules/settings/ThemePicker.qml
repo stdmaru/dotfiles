@@ -45,7 +45,7 @@ Flow {
                     : card.hovered ? Theme.surface2 : Theme.outline
                 scale: cardMouse.pressed ? 0.97 : 1
 
-                Behavior on scale { NumberAnimation { duration: Config.ui_press_ms; easing.type: Easing.OutCubic } }
+                Behavior on scale { NumberAnimation { duration: Config.ui_press_ms; easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve } }
 
                 Item {
                     anchors.fill: parent

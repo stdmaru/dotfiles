@@ -13,7 +13,7 @@ import QtQuick.Controls
 // Conteúdo da tela de bloqueio.
 //
 // Em repouso mostra só o relógio grande, a data e o clima sobre o papel de
-// parede. Ao digitar, clicar ou mexer o mouse, o relógio sobe e surgem o
+// parede. Ao digitar ou clicar, o relógio sobe e surgem o
 // campo de senha (a tecla digitada já entra nele), as notificações, o
 // player de mídia e os botões de energia; sem uso por alguns segundos, volta
 // ao repouso. Os monitores secundários mostram só o relógio.
@@ -46,6 +46,13 @@ Item {
     capsProbe.check()
   }
 
+  // Mantém o login aberto enquanto há uso, sem abri-lo: mexer o mouse ou
+  // passar sobre um botão só adia o repouso.
+  function keepAwake(): void {
+    if (root.awake)
+      idleTimer.restart()
+  }
+
   Timer {
     id: idleTimer
     interval: 15000
@@ -76,17 +83,17 @@ Item {
       GradientStop { position: 0.62; color: "#00000000" }
       GradientStop { position: 1.0; color: "#80000000" }
     }
-    Behavior on opacity { NumberAnimation { duration: 500; easing.type: Easing.OutCubic } }
+    Behavior on opacity { NumberAnimation { duration: Config.ms(500); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve } }
   }
 
   Rectangle {
     anchors.fill: parent
     color: "#000000"
     opacity: root.expanded ? 0.28 : 0
-    Behavior on opacity { NumberAnimation { duration: 350; easing.type: Easing.OutCubic } }
+    Behavior on opacity { NumberAnimation { duration: Config.ms(350); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve } }
   }
 
-  // Qualquer movimento ou clique acorda.
+  // Clique acorda; movimento só mantém acordado.
   MouseArea {
     anchors.fill: parent
     hoverEnabled: true
@@ -95,7 +102,7 @@ Item {
     onPositionChanged: mouse => {
       // Ignora o evento sintético de quando a superfície aparece.
       if (last.x >= 0 && (Math.abs(mouse.x - last.x) > 3 || Math.abs(mouse.y - last.y) > 3))
-        root.wake()
+        root.keepAwake()
       last = Qt.point(mouse.x, mouse.y)
     }
     onPressed: {
@@ -119,9 +126,9 @@ Item {
     spacing: 6
     opacity: root.ready ? 1 : 0
 
-    Behavior on y { NumberAnimation { duration: 520; easing.type: Easing.OutExpo } }
-    Behavior on scale { NumberAnimation { duration: 520; easing.type: Easing.OutExpo } }
-    Behavior on opacity { NumberAnimation { duration: 600; easing.type: Easing.OutCubic } }
+    Behavior on y { NumberAnimation { duration: Config.ms(520); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve } }
+    Behavior on scale { NumberAnimation { duration: Config.ms(520); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve } }
+    Behavior on opacity { NumberAnimation { duration: Config.ms(600); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve } }
 
     // Hora, dois pontos e minutos em fontes diferentes: alinhados pela
     // linha de base, não pelo topo (cada fonte tem uma altura de linha).
@@ -135,6 +142,7 @@ Item {
       height: Math.max(hours.height, minutes.height)
 
       layer.enabled: true
+      layer.smooth: true
       layer.effect: DropShadow {
         radius: 24
         samples: 25
@@ -149,6 +157,7 @@ Item {
         color: Theme.wallpaperText
         font.family: Theme.font_display
         font.pixelSize: root.clockSize
+        renderType: Text.CurveRendering
       }
 
       // Os dois pontos piscam devagar, como um relógio de mesa.
@@ -161,6 +170,7 @@ Item {
         color: Theme.blue
         font.family: Theme.font_display
         font.pixelSize: root.clockSize
+        renderType: Text.CurveRendering
         SequentialAnimation on opacity {
           running: root.ready
           loops: Animation.Infinite
@@ -179,6 +189,7 @@ Item {
         font.family: Theme.font_ui
         font.weight: Font.Light
         font.pixelSize: root.clockSize
+        renderType: Text.CurveRendering
       }
     }
 
@@ -263,7 +274,7 @@ Item {
     color: Theme.wallpaperSubtext
     font.family: Theme.font_ui
     font.pixelSize: 14
-    Behavior on opacity { NumberAnimation { duration: 400; easing.type: Easing.OutCubic } }
+    Behavior on opacity { NumberAnimation { duration: Config.ms(400); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve } }
   }
 
   // ---- Login, notificações e mídia (só no principal) ----
@@ -286,8 +297,8 @@ Item {
 
       property real shakeOffset: 0
 
-      Behavior on y { NumberAnimation { duration: 480; easing.type: Easing.OutExpo } }
-      Behavior on opacity { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
+      Behavior on y { NumberAnimation { duration: Config.ms(480); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve } }
+      Behavior on opacity { NumberAnimation { duration: Config.ms(320); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve } }
 
       // Foto e nome (opcionais).
       Column {
@@ -358,7 +369,7 @@ Item {
         border.color: Session.error && !Session.authenticating ? Theme.red
           : passwordField.activeFocus ? Theme.blue : Theme.alpha(Theme.wallpaperText, 0.25)
 
-        Behavior on border.color { ColorAnimation { duration: 200 } }
+        Behavior on border.color { ColorAnimation { duration: Config.ms(200) } }
 
         Text {
           id: lockGlyph
@@ -428,8 +439,8 @@ Item {
           color: !active ? Theme.alpha(Theme.surface0, 0.6) : submitArea.pressed ? Theme.sapphire : Theme.blue
           scale: submitArea.pressed ? 0.92 : 1
 
-          Behavior on color { ColorAnimation { duration: 150 } }
-          Behavior on scale { NumberAnimation { duration: 120 } }
+          Behavior on color { ColorAnimation { duration: Config.ms(150) } }
+          Behavior on scale { NumberAnimation { duration: Config.ms(120); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve  } }
 
           Text {
             anchors.centerIn: parent
@@ -484,10 +495,10 @@ Item {
 
       SequentialAnimation {
         id: shake
-        NumberAnimation { target: loginColumn; property: "shakeOffset"; to: -12; duration: 50 }
-        NumberAnimation { target: loginColumn; property: "shakeOffset"; to: 12; duration: 80 }
-        NumberAnimation { target: loginColumn; property: "shakeOffset"; to: -7; duration: 70 }
-        NumberAnimation { target: loginColumn; property: "shakeOffset"; to: 0; duration: 60 }
+        NumberAnimation { target: loginColumn; property: "shakeOffset"; to: -12; duration: Config.ms(50); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve  }
+        NumberAnimation { target: loginColumn; property: "shakeOffset"; to: 12; duration: Config.ms(80); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve  }
+        NumberAnimation { target: loginColumn; property: "shakeOffset"; to: -7; duration: Config.ms(70); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve  }
+        NumberAnimation { target: loginColumn; property: "shakeOffset"; to: 0; duration: Config.ms(60); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve  }
       }
     }
 
@@ -498,8 +509,9 @@ Item {
       anchors.top: loginColumn.bottom
       anchors.topMargin: 10
       visible: hasNotifications
+      enabled: root.expanded
       opacity: root.expanded ? 1 : 0
-      Behavior on opacity { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
+      Behavior on opacity { NumberAnimation { duration: Config.ms(320); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve } }
     }
 
     // Mídia tocando: cartão compacto embaixo, no centro.
@@ -521,10 +533,11 @@ Item {
       color: Theme.alpha(Theme.crust, 0.72)
       border.width: 1
       border.color: Theme.alpha(Theme.wallpaperText, 0.15)
+      enabled: root.expanded
       opacity: root.expanded ? 1 : 0
 
-      Behavior on opacity { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
-      Behavior on anchors.bottomMargin { NumberAnimation { duration: 480; easing.type: Easing.OutExpo } }
+      Behavior on opacity { NumberAnimation { duration: Config.ms(320); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve } }
+      Behavior on anchors.bottomMargin { NumberAnimation { duration: Config.ms(480); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve } }
 
       Rectangle {
         id: art
@@ -663,8 +676,9 @@ Item {
       anchors.bottom: parent.bottom
       anchors.margins: 28
       spacing: 10
+      enabled: root.expanded
       opacity: root.expanded ? 1 : 0
-      Behavior on opacity { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
+      Behavior on opacity { NumberAnimation { duration: Config.ms(320); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve } }
 
       Timer {
         id: disarm
@@ -704,8 +718,8 @@ Item {
           border.color: Theme.alpha(Theme.wallpaperText, 0.15)
           scale: powerMouse.pressed ? 0.92 : 1
 
-          Behavior on color { ColorAnimation { duration: 150 } }
-          Behavior on scale { NumberAnimation { duration: 120 } }
+          Behavior on color { ColorAnimation { duration: Config.ms(150) } }
+          Behavior on scale { NumberAnimation { duration: Config.ms(120); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve  } }
 
           Text {
             anchors.centerIn: parent
@@ -721,7 +735,7 @@ Item {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onEntered: root.wake()
+            onEntered: root.keepAwake()
             onClicked: {
               root.wake()
               const action = powerButton.modelData.action

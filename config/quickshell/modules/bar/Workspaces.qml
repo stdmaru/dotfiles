@@ -133,10 +133,10 @@ Row {
                 opacity: parent.floatingMode ? 1 : 0
 
                 Behavior on width {
-                    NumberAnimation { duration: Config.motion_effect_ms; easing.type: Easing.OutCubic }
+                    NumberAnimation { duration: Config.motion_effect_ms; easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve }
                 }
                 Behavior on opacity {
-                    NumberAnimation { duration: Config.motion_effect_ms }
+                    NumberAnimation { duration: Config.motion_effect_ms; easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve  }
                 }
             }
 

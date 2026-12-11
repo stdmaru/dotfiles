@@ -29,7 +29,7 @@ Item {
     visible: System.panelOpen || expansionProgress > 0
 
     Behavior on expansionProgress {
-        NumberAnimation { duration: Config.notification_panel_ms; easing.type: Easing.OutCubic }
+        NumberAnimation { duration: Config.notification_panel_ms; easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve }
     }
 
     // O botão só se move quando a barra muda; basta medir ao abrir.
@@ -167,7 +167,7 @@ Item {
                         : btopArea.containsMouse ? Theme.surface0 : Theme.alpha(Theme.surface0, 0)
 
                     Behavior on color {
-                        ColorAnimation { duration: Config.ui_color_ms; easing.type: Easing.OutCubic }
+                        ColorAnimation { duration: Config.ui_color_ms; easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve }
                     }
 
                     Text {
@@ -296,7 +296,7 @@ Item {
                                 }
 
                                 Behavior on width {
-                                    NumberAnimation { duration: 400; easing.type: Easing.OutCubic }
+                                    NumberAnimation { duration: Config.ms(400); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve }
                                 }
                             }
                         }
@@ -537,7 +537,7 @@ Item {
                                 text: "\uf0d7"
 
                                 Behavior on opacity {
-                                    NumberAnimation { duration: Config.ui_color_ms }
+                                    NumberAnimation { duration: Config.ui_color_ms; easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve  }
                                 }
                             }
 

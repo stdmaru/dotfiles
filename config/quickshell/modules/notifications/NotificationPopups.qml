@@ -107,7 +107,7 @@ Item {
                         property: "enterX"
                         to: 0
                         duration: Config.notification_panel_ms
-                        easing.type: Easing.OutCubic
+                        easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve
                     }
                     NumberAnimation {
                         target: popupDelegate

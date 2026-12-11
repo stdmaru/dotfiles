@@ -45,69 +45,20 @@ Item {
             height: root.height + 2 * root.bleed
 
             layer.enabled: Config.shadow_enabled
-            layer.effect: Item {
-                id: effect
-
-                // Textura da camada, entregue pelo layer.
-                property var source
-                // Quanto a sombra avança além do contorno antes de desfocar.
-                // Faz o papel do antigo deslocamento para baixo, só que para
-                // todos os lados, então a sombra tem a mesma cara em cima,
-                // nas laterais e embaixo.
-                readonly property real spread: Math.round(Config.shadow_size / 8)
-                readonly property real diagonal: spread * Math.SQRT1_2
-
-                // Silhueta preta das superfícies, alargada por cópias
-                // deslocadas em oito direções.
-                Item {
-                    id: silhouette
-
-                    anchors.fill: parent
-                    visible: false
-                    layer.enabled: true
-
-                    Repeater {
-                        model: [
-                            Qt.point(0, 0),
-                            Qt.point(effect.spread, 0), Qt.point(-effect.spread, 0),
-                            Qt.point(0, effect.spread), Qt.point(0, -effect.spread),
-                            Qt.point(effect.diagonal, effect.diagonal), Qt.point(-effect.diagonal, effect.diagonal),
-                            Qt.point(effect.diagonal, -effect.diagonal), Qt.point(-effect.diagonal, -effect.diagonal)
-                        ]
-
-                        MultiEffect {
-                            required property point modelData
-
-                            x: modelData.x
-                            y: modelData.y
-                            width: silhouette.width
-                            height: silhouette.height
-                            source: effect.source
-                            autoPaddingEnabled: false
-                            // Pinta de preto mantendo a transparência. Com
-                            // brightness: -1 as áreas vazias também ficavam
-                            // pretas e a sombra escurecia a tela inteira.
-                            colorization: 1
-                            colorizationColor: "black"
-                        }
-                    }
-                }
-
-                // A sombra: a silhueta desfocada.
-                MultiEffect {
-                    anchors.fill: parent
-                    source: silhouette
-                    blurEnabled: true
-                    blur: 1
-                    blurMax: Config.shadow_size
-                    opacity: Config.shadow_opacity
-                }
-
-                // As superfícies por cima da sombra.
-                ShaderEffect {
-                    anchors.fill: parent
-                    property var source: effect.source
-                }
+            // A sombra nativa do MultiEffect: sai do alfa da própria camada e
+            // desenha as superfícies por cima, num efeito só. Antes a silhueta
+            // passava por uma camada oculta intermediária (nove cópias
+            // pintadas de preto), que às vezes ficava presa opaca e cobria a
+            // tela inteira com um véu escuro até a sombra ser religada.
+            layer.effect: MultiEffect {
+                autoPaddingEnabled: false
+                shadowEnabled: true
+                shadowColor: "black"
+                shadowBlur: 1
+                blurMax: Config.shadow_size
+                shadowOpacity: Config.shadow_opacity
+                shadowHorizontalOffset: 0
+                shadowVerticalOffset: 0
             }
 
             Item {

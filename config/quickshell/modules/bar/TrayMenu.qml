@@ -58,8 +58,8 @@ Item {
         id: progressAnimation
         target: root
         property: "progress"
-        duration: 280
-        easing.type: Easing.OutCubic
+        duration: Config.ms(280)
+        easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve
         onFinished: {
             if (!root.isOpen) {
                 root.visible = false

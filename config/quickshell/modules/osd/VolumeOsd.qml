@@ -36,7 +36,7 @@ Item {
     Behavior on progress {
         NumberAnimation {
             duration: root.open ? Config.notification_panel_ms : Config.motion_effect_ms + 80
-            easing.type: root.open ? Easing.OutCubic : Easing.InCubic
+            easing.type: Easing.BezierSpline; easing.bezierCurve: root.open ? Config.motion_standard_curve : Config.motion_exit_curve
         }
     }
 
@@ -193,7 +193,7 @@ Item {
                         color: Audio.muted ? Theme.overlay0 : Theme.blue
 
                         Behavior on width {
-                            NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+                            NumberAnimation { duration: Config.ms(120); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve }
                         }
                         Behavior on color {
                             ColorAnimation { duration: Config.ui_color_ms }

@@ -45,6 +45,8 @@ Item {
     Image {
       anchors.fill: parent
       source: root.game?.hero || root.game?.header || ""
+      // A arte vem em 1920×620; decodifica só o necessário para o quadro.
+      sourceSize.height: height * 2
       fillMode: Image.PreserveAspectCrop
       asynchronous: true
       smooth: true
@@ -355,7 +357,7 @@ Item {
       height: parent.height
       radius: parent.radius
       color: parent.paused ? Theme.overlay1 : Theme.blue
-      Behavior on width { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
+      Behavior on width { NumberAnimation { duration: Config.ms(300); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve } }
     }
   }
 
@@ -410,7 +412,7 @@ Item {
     Rectangle {
       visible: button.tooltip.length > 0
       opacity: buttonMouse.containsMouse ? 1 : 0
-      Behavior on opacity { NumberAnimation { duration: 120 } }
+      Behavior on opacity { NumberAnimation { duration: Config.ms(120); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve  } }
       anchors.right: parent.right
       anchors.top: parent.bottom
       anchors.topMargin: 6

@@ -135,7 +135,7 @@ Item {
     Behavior on progress {
         NumberAnimation {
             duration: root.open ? Config.notification_panel_ms : Config.motion_effect_ms + 80
-            easing.type: root.open ? Easing.OutCubic : Easing.InCubic
+            easing.type: Easing.BezierSpline; easing.bezierCurve: root.open ? Config.motion_standard_curve : Config.motion_exit_curve
         }
     }
 
@@ -235,7 +235,7 @@ Item {
         }
 
         Behavior on width {
-            NumberAnimation { duration: Config.motion_effect_ms; easing.type: Easing.OutCubic }
+            NumberAnimation { duration: Config.motion_effect_ms; easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve }
         }
 
         Item {
@@ -281,7 +281,12 @@ Item {
                             width: 26
                             height: 26
                             sourceSize: Qt.size(52, 52)
-                            source: Utils.getAppIcon(entry.modelData.wayland?.appId ?? "", "application-x-executable")
+                            source: {
+                                // Jogo dentro do gamescope: ícone do jogo, não o do gamescope.
+                                const game = Steam.enabled ? Steam.gameForToplevel(entry.modelData) : null
+                                return game?.icon || game?.header
+                                    || Utils.getAppIcon(entry.modelData.wayland?.appId ?? "", "application-x-executable")
+                            }
                             fillMode: Image.PreserveAspectFit
                             smooth: true
                             mipmap: true
@@ -290,10 +295,10 @@ Item {
                             scale: mouse.pressed ? 0.9 : 1
 
                             Behavior on opacity {
-                                NumberAnimation { duration: Config.motion_effect_ms }
+                                NumberAnimation { duration: Config.motion_effect_ms; easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve  }
                             }
                             Behavior on scale {
-                                NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+                                NumberAnimation { duration: Config.ms(120); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve }
                             }
                         }
 
@@ -309,10 +314,10 @@ Item {
                             opacity: entry.minimized ? 0 : 1
 
                             Behavior on width {
-                                NumberAnimation { duration: Config.motion_effect_ms; easing.type: Easing.OutCubic }
+                                NumberAnimation { duration: Config.motion_effect_ms; easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve }
                             }
                             Behavior on opacity {
-                                NumberAnimation { duration: Config.motion_effect_ms }
+                                NumberAnimation { duration: Config.motion_effect_ms; easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve  }
                             }
                         }
 

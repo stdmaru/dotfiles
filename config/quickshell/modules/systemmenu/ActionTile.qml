@@ -17,8 +17,8 @@ Rectangle {
         actionMouse.pressed ? Theme.surface1 :
         actionMouse.containsMouse ? Theme.surface0 : Theme.base
 
-    Behavior on color { ColorAnimation { duration: 120 } }
-    Behavior on opacity { NumberAnimation { duration: 120 } }
+    Behavior on color { ColorAnimation { duration: Config.ms(120) } }
+    Behavior on opacity { NumberAnimation { duration: Config.ms(120); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve  } }
 
     Row {
         anchors.fill: parent

@@ -76,11 +76,15 @@ Item {
   layer.enabled: true
   layer.smooth: true
 
-  // A cada quadro, a fase sai da hora do sistema: ícones que começaram em
-  // momentos diferentes (ou acabaram de aparecer) ficam em sincronia.
-  FrameAnimation {
+  // A fase sai da hora do sistema: ícones que começaram em momentos
+  // diferentes (ou acabaram de aparecer) ficam em sincronia. Avança a 30
+  // quadros por segundo, no relógio compartilhado (FrameClock), não a cada
+  // quadro do monitor: o movimento é lento, e cada passo redesenha a janela
+  // inteira que contém o ícone.
+  FrameClockUser {
     running: root.animated && root.visible
-    onTriggered: root.phase = (Date.now() % root.period) / root.period
+    halfRate: true
+    onTicked: root.phase = (Date.now() % root.period) / root.period
   }
 
   // Parado, cada camada fica numa pose de repouso.

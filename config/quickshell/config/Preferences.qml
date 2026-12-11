@@ -44,6 +44,9 @@ Singleton {
         property bool shadows: false
         property int shadowOpacity: 75
         property int shadowSize: 16
+        // Velocidade das animações do shell: "slow", "normal" ou "fast"
+        // (multiplica as durações; veja Config.ms).
+        property string animationSpeed: "normal"
     }
 
     readonly property QtObject bar: QtObject {
@@ -69,9 +72,6 @@ Singleton {
 
     readonly property QtObject behavior: QtObject {
         property string primaryScreen: "DP-2"
-        // Painel de widgets (relógio, mídia, clima, sistema e calendário) nos
-        // monitores secundários enquanto a workspace deles está vazia.
-        property bool secondaryWidgets: true
         property bool focusUrgentWindows: true
         // Doca de janelas: "hidden" (só ao encostar o cursor na borda de
         // baixo) ou "smart" (sempre visível enquanto nenhuma janela a cobre).
@@ -83,6 +83,14 @@ Singleton {
         property bool lyricsVisible: true
         // Jogos instalados da Steam na busca do lançador.
         property bool launcherSteam: true
+    }
+
+    // Painel de widgets nos monitores secundários (enquanto a workspace deles
+    // está vazia): ligado/desligado e os widgets, na ordem de cima para baixo
+    // (ids de WidgetCatalog).
+    readonly property QtObject widgets: QtObject {
+        property bool enabled: true
+        property var order: WidgetCatalog.defaultOrder
     }
 
     readonly property QtObject lock: QtObject {
@@ -140,13 +148,16 @@ Singleton {
         appearance: root.appearance,
         bar: root.bar,
         behavior: root.behavior,
+        widgets: root.widgets,
         lock: root.lock,
         notifications: root.notifications,
         weather: root.weather
     })
 
     // Esquema exibido pela janela de configurações. Tipos: "bool", "int",
-    // "number", "choice", "text" e "theme" (um tema de Themes.qml). Texto com
+    // "number", "choice", "text", "theme" (um tema de Themes.qml) e "order"
+    // (lista ordenada de valores distintos de `options`; as opções podem
+    // trazer `glyph` e `description`). Texto com
     // `secret` é mascarado; seções com `hidden` só existem no arquivo. `enabledWhen` e `visibleWhen` nomeiam uma chave
     // booleana da mesma categoria; `optionsFrom: "screens"` lista os monitores.
     readonly property var categories: [
@@ -201,6 +212,18 @@ Singleton {
                         { key: "systemSchemeLight", type: "text", label: "Esquema claro",
                           description: "Esquema de cores do KDE para temas claros. Vazio usa o último escolhido (ou BreezeLight).",
                           placeholder: "Automático", enabledWhen: "syncSystem" }
+                    ]
+                },
+                {
+                    title: "Animações",
+                    settings: [
+                        { key: "animationSpeed", type: "choice", label: "Velocidade",
+                          description: "Duração das transições do shell: painéis, menus, botões e widgets.",
+                          options: [
+                              { value: "slow", label: "Lentas" },
+                              { value: "normal", label: "Médias" },
+                              { value: "fast", label: "Rápidas" }
+                          ] }
                     ]
                 },
                 {
@@ -292,9 +315,7 @@ Singleton {
                     settings: [
                         { key: "primaryScreen", type: "choice", optionsFrom: "screens",
                           label: "Monitor principal",
-                          description: "Recebe a barra completa, as notificações e o cartão de login." },
-                        { key: "secondaryWidgets", type: "bool", label: "Painel nos monitores secundários",
-                          description: "Relógio, mídia, clima, sistema e calendário sobre o papel de parede. Some quando a workspace ganha uma janela." }
+                          description: "Recebe a barra completa, as notificações e o cartão de login." }
                     ]
                 },
                 {
@@ -329,6 +350,33 @@ Singleton {
                     settings: [
                         { key: "launcherSteam", type: "bool", label: "Jogos da Steam",
                           description: "Jogos instalados na busca, com progresso de downloads; ao selecionar um jogo, os detalhes e as conquistas deslizam ao lado. Digite @ para buscar na loja e instalar. A busca com @ e os ícones das conquistas vêm da internet." }
+                    ]
+                }
+            ]
+        },
+        {
+            id: "widgets",
+            label: "Widgets",
+            glyph: "\uf009",
+            description: "Painel sobre o papel de parede dos monitores secundários, visível enquanto a workspace deles está vazia.",
+            sections: [
+                {
+                    title: "Painel",
+                    settings: [
+                        { key: "enabled", type: "bool", label: "Mostrar o painel",
+                          description: "Também pelo botão no canto direito da barra dos monitores secundários. O painel some quando a workspace ganha uma janela." }
+                    ]
+                },
+                {
+                    title: "Widgets",
+                    settings: [
+                        { key: "order", type: "order", label: "Widgets do painel",
+                          description: "De cima para baixo. Arraste pela alça ou use as setas para reordenar.",
+                          enabledWhen: "enabled",
+                          options: WidgetCatalog.list.map(widget => ({
+                              value: widget.id, label: widget.label,
+                              glyph: widget.glyph, description: widget.description
+                          })) }
                     ]
                 }
             ]
@@ -478,7 +526,14 @@ Singleton {
     }
 
     function isDefault(categoryId: string, key: string): bool {
-        return root.groups[categoryId]?.[key] === root.defaultOf(categoryId, key)
+        return root.same(root.groups[categoryId]?.[key], root.defaultOf(categoryId, key))
+    }
+
+    // Igualdade de valores, inclusive listas (tipo "order").
+    function same(a: var, b: var): bool {
+        return Array.isArray(a) || Array.isArray(b)
+            ? JSON.stringify(a) === JSON.stringify(b)
+            : a === b
     }
 
     // Converte um valor vindo do arquivo ou da interface para o tipo da
@@ -507,6 +562,14 @@ Singleton {
             return value
         case "theme":
             return typeof value === "string" && Themes.exists(value) ? value : fallback
+        case "order": {
+            if (!Array.isArray(value))
+                return fallback
+            const known = setting.options.map(option => option.value)
+            // Só valores conhecidos, sem repetição; sempre uma lista nova.
+            return value.filter((item, index) =>
+                known.includes(item) && value.indexOf(item) === index)
+        }
         default:
             return typeof value === "string" ? value : fallback
         }
@@ -567,6 +630,15 @@ Singleton {
             rewrite = true
         }
 
+        // "behavior.secondaryWidgets" virou "widgets.enabled".
+        const behaviorData = data.behavior
+        if (behaviorData && typeof behaviorData === "object"
+                && typeof behaviorData.secondaryWidgets === "boolean"
+                && data.widgets?.enabled === undefined) {
+            data.widgets = Object.assign({}, data.widgets ?? {}, { enabled: behaviorData.secondaryWidgets })
+            rewrite = true
+        }
+
         // Tema renomeado: "amethyst" passou a se chamar "onyx".
         if (data.appearance?.theme === "amethyst") {
             data.appearance.theme = "onyx"
@@ -600,7 +672,7 @@ Singleton {
         for (const category of root.categories) {
             const stored = data[category.id] ?? ({})
             for (const setting of root.settingsOf(category.id)) {
-                if (stored[setting.key] !== root.groups[category.id][setting.key])
+                if (!root.same(stored[setting.key], root.groups[category.id][setting.key]))
                     rewrite = true
             }
         }

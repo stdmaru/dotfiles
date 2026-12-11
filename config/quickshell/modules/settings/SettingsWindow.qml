@@ -92,7 +92,7 @@ FloatingWindow {
                             color: Theme.blue
 
                             Behavior on height {
-                                NumberAnimation { duration: Config.motion_fast_effect_ms; easing.type: Easing.OutCubic }
+                                NumberAnimation { duration: Config.motion_fast_effect_ms; easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve }
                             }
                         }
 

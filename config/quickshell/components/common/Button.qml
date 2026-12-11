@@ -30,8 +30,8 @@ Button {
 
         Behavior on color {
             ColorAnimation {
-                duration: 150
-                easing.type: Easing.InOutQuad
+                duration: Config.ms(150)
+                easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve
             }
         }
     }

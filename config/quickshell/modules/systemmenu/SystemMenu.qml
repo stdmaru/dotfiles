@@ -30,7 +30,7 @@ PanelWindow {
 
     readonly property int panelWidth: 360
     readonly property int maxPanelHeight: 538
-    // "network", "sound", "power" ou "" (fechado).
+    // "network", "bluetooth", "sound", "power" ou "" (fechado).
     property string menuType: ""
     property string previousMenuType: ""
     property bool isOpen: false
@@ -66,11 +66,12 @@ PanelWindow {
         Region { item: root.toggleButtons[0] ?? null; intersection: Intersection.Subtract }
         Region { item: root.toggleButtons[1] ?? null; intersection: Intersection.Subtract }
         Region { item: root.toggleButtons[2] ?? null; intersection: Intersection.Subtract }
+        Region { item: root.toggleButtons[3] ?? null; intersection: Intersection.Subtract }
     }
 
     Behavior on panelContentHeight {
         enabled: root.isOpen
-        NumberAnimation { duration: 360; easing.type: Easing.OutCubic }
+        NumberAnimation { duration: Config.ms(360); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve }
     }
 
     // A varredura de Wi-Fi só roda com a página de rede na tela.
@@ -83,7 +84,7 @@ PanelWindow {
     IpcHandler {
         target: "systemmenu"
         function toggle(page: string): void {
-            if (["network", "sound", "power"].includes(page))
+            if (["network", "bluetooth", "sound", "power"].includes(page))
                 root.toggle(page)
         }
         function close(): void { root.closeMenu() }
@@ -119,12 +120,14 @@ PanelWindow {
     }
 
     function pageIndex(type: string): int {
-        return type === "power" ? 0 : type === "sound" ? 1 : 2
+        // Da direita para a esquerda, como os botões na barra.
+        return ["power", "sound", "bluetooth", "network"].indexOf(type)
     }
 
     function componentFor(type: string): Component {
         if (type === "sound") return soundPage
         if (type === "network") return networkPage
+        if (type === "bluetooth") return bluetoothPage
         if (type === "power") return powerPage
         return null
     }
@@ -241,8 +244,8 @@ PanelWindow {
         id: panelAnimation
         target: root
         property: "panelProgress"
-        duration: 280
-        easing.type: Easing.OutCubic
+        duration: Config.ms(280)
+        easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve
         onFinished: {
             if (!root.isOpen) {
                 root.visible = false
@@ -257,8 +260,8 @@ PanelWindow {
         target: root
         property: "pageProgress"
         to: 1
-        duration: 340
-        easing.type: Easing.OutCubic
+        duration: Config.ms(340)
+        easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve
         onFinished: root.previousMenuType = ""
     }
 
@@ -365,15 +368,14 @@ PanelWindow {
         color: settingsMouse.pressed ? Theme.surface1
             : settingsMouse.containsMouse ? Theme.surface0 : Theme.alpha(Theme.surface0, 0)
 
-        Behavior on color { ColorAnimation { duration: 120 } }
+        Behavior on color { ColorAnimation { duration: Config.ms(120) } }
 
         Text {
             anchors.centerIn: parent
-            text: "\uf013"
+            text: "\udb81\udc93"
             color: settingsMouse.containsMouse ? Theme.text : Theme.overlay1
-            font.family: Theme.font_awesome
-            font.weight: Font.Black
-            font.pixelSize: 14
+            font.family: Theme.font_nerd
+            font.pixelSize: 18
         }
 
         MouseArea {
@@ -386,6 +388,12 @@ PanelWindow {
                 Settings.show("")
             }
         }
+    }
+
+    Component {
+        id: bluetoothPage
+
+        BluetoothPage {}
     }
 
     Component {

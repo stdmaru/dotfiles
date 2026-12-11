@@ -1,19 +1,21 @@
 pragma ComponentBehavior: Bound
 
-import qs.components.common
 import qs.config
 import qs.controllers
-import qs.modules.notifications
-import qs.modules.systempanel
-import Qt5Compat.GraphicalEffects
+import qs.modules.screen.widgets
 import Quickshell
 import Quickshell.Hyprland
 import QtQuick
 
-// Painel dos monitores secundários: relógio grande com a data e o clima,
-// mídia, jogos recentes da Steam e sistema sobre o papel de parede. Fica na
-// camada da área de trabalho (atrás das janelas) e se recolhe assim que a
-// workspace ganha uma janela.
+// Painel dos monitores secundários: os widgets escolhidos nas preferências
+// (Widgets → widgets.order), de cima para baixo, sobre o papel de parede.
+// Fica na camada da área de trabalho (atrás das janelas) e se recolhe
+// assim que a workspace ganha uma janela.
+//
+// Cada widget é um arquivo em modules/screen/widgets, ligado ao seu id de
+// WidgetCatalog pelo mapa `components` abaixo. Um widget pode expor
+// `available` (falso = não ocupa espaço, ex.: música sem player) e
+// `entryShift` (deslocamento da entrada; o padrão sobe de baixo).
 Item {
   id: root
 
@@ -34,7 +36,7 @@ Item {
   Behavior on reveal {
     NumberAnimation {
       duration: root.shown ? 700 : 320
-      easing.type: root.shown ? Easing.OutCubic : Easing.InCubic
+      easing.type: Easing.BezierSpline; easing.bezierCurve: root.shown ? Config.motion_standard_curve : Config.motion_exit_curve
     }
   }
   function stage(index: int): real {
@@ -42,183 +44,111 @@ Item {
     return Math.max(0, Math.min(1, (root.reveal - delay) / (1 - delay * 2)))
   }
 
-  visible: reveal > 0.001
+  readonly property var components: ({
+    clock: clockWidget,
+    media: mediaWidget,
+    messages: messagesWidget,
+    steam: steamWidget,
+    agenda: agendaWidget,
+    system: systemWidget
+  })
 
-  SystemClock {
-    id: clock
-    precision: SystemClock.Minutes
-  }
+  visible: reveal > 0.001
 
   Column {
     id: column
 
     readonly property real topOffset: Config.bar_bottom + Math.round(root.height * 0.06)
+    // Widgets demais para a tela: a coluna encolhe por inteiro (a partir do
+    // topo) em vez de passar da borda de baixo.
+    readonly property real available: root.height - topOffset - 32
+    readonly property real fit: height > 0 ? Math.min(1, available / height) : 1
 
     width: Math.min(620, root.width - 96)
     anchors.horizontalCenter: parent.horizontalCenter
     y: topOffset
     spacing: 14
+    transformOrigin: Item.Top
+    scale: fit
+    Behavior on scale { NumberAnimation { duration: Config.ms(320); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve } }
 
-    // ---- Relógio e data ----
+    Repeater {
+      model: Config.secondary_widget_order.filter(id => root.components[id] !== undefined)
 
-    Item {
-      id: clockBlock
-      readonly property real stageValue: root.stage(0)
-      width: parent.width
-      height: clockColumn.height + 24
-      opacity: stageValue
-      transform: Translate { y: (1 - clockBlock.stageValue) * -24 }
+      delegate: Item {
+        id: slot
 
-      Column {
-        id: clockColumn
+        required property string modelData
+        required property int index
 
-        readonly property real clockSize: Math.round(Math.min(150, root.width * 0.13))
+        readonly property real stageValue: root.stage(index)
+        readonly property bool available: loader.item?.available ?? true
 
-        anchors.horizontalCenter: parent.horizontalCenter
-        spacing: 4
+        width: column.width
+        height: available ? loader.height : 0
+        // Só o próprio slot some: o widget nunca fica invisível por herança,
+        // então `available` dele continua valendo.
+        visible: available && loader.status === Loader.Ready
+        opacity: stageValue
 
+        // Cada widget vira uma textura só, refeita apenas quando ele muda. O
+        // Qt redesenha a janela inteira a cada quadro, e o custo (no driver)
+        // cresce com os comandos de desenho da cena toda: sem as camadas, um
+        // ícone animado reenviava a cada quadro também a lista de processos,
+        // os gráficos e as artes do Steam. Renderizada já no tamanho final da
+        // coluna (que encolhe para caber), o texto continua nítido.
         layer.enabled: true
-        layer.effect: DropShadow {
-          radius: 22
-          samples: 25
-          color: "#70000000"
-          verticalOffset: 3
-        }
+        layer.smooth: true
+        layer.textureSize: Qt.size(Math.ceil(width * column.fit), Math.ceil(height * column.fit))
+        transform: Translate { y: (1 - slot.stageValue) * (loader.item?.entryShift ?? 28) }
 
-        Row {
-          anchors.horizontalCenter: parent.horizontalCenter
-          spacing: Math.round(clockColumn.clockSize * 0.04)
-
-          Text {
-            id: hours
-            text: Qt.formatDateTime(clock.date, "HH")
-            color: Theme.wallpaperText
-            font.family: Theme.font_display
-            font.pixelSize: clockColumn.clockSize
-            renderType: Text.CurveRendering
-          }
-
-          Text {
-            anchors.baseline: hours.baseline
-            text: ":"
-            color: Theme.blue
-            font.family: Theme.font_display
-            font.pixelSize: clockColumn.clockSize
-            renderType: Text.CurveRendering
-          }
-
-          Text {
-            anchors.baseline: hours.baseline
-            text: Qt.formatDateTime(clock.date, "mm")
-            color: Theme.wallpaperSubtext
-            font.family: Theme.font_ui
-            font.weight: Font.Light
-            font.pixelSize: clockColumn.clockSize
-            renderType: Text.CurveRendering
-          }
-        }
-
-        // Data e, como na tela de bloqueio, o clima ao lado.
-        Row {
-          id: dateRow
-          readonly property real textSize: Math.round(clockColumn.clockSize * 0.17)
-
-          anchors.horizontalCenter: parent.horizontalCenter
-          spacing: 14
-
-          Text {
-            anchors.verticalCenter: parent.verticalCenter
-            text: {
-              const label = clock.date.toLocaleDateString(Qt.locale("pt_BR"), "dddd, d 'de' MMMM")
-              return label.charAt(0).toUpperCase() + label.slice(1)
-            }
-            color: Theme.wallpaperSubtext
-            font.family: Theme.font_ui
-            font.pixelSize: dateRow.textSize
-          }
-
-          Rectangle {
-            anchors.verticalCenter: parent.verticalCenter
-            visible: Weather.hasData
-            width: 5
-            height: 5
-            radius: 2.5
-            color: Theme.wallpaperSubtext
-            opacity: 0.6
-          }
-
-          Row {
-            anchors.verticalCenter: parent.verticalCenter
-            visible: Weather.hasData
-            spacing: 8
-
-            WeatherIcon {
-              anchors.verticalCenter: parent.verticalCenter
-              width: Math.round(dateRow.textSize * 1.4)
-              height: width
-              condition: Weather.condition
-              isDay: Weather.isDay
-              animated: root.shown
-            }
-
-            Text {
-              anchors.verticalCenter: parent.verticalCenter
-              text: `${Math.round(Weather.tempCurrent)}°`
-              color: Theme.wallpaperText
-              font.family: Theme.font_display
-              font.pixelSize: dateRow.textSize
-            }
-
-            Text {
-              anchors.verticalCenter: parent.verticalCenter
-              text: Weather.description
-                ? Weather.description.charAt(0).toUpperCase() + Weather.description.slice(1) : ""
-              color: Theme.wallpaperSubtext
-              font.family: Theme.font_ui
-              font.pixelSize: Math.round(dateRow.textSize * 0.8)
-            }
-          }
+        Loader {
+          id: loader
+          width: parent.width
+          sourceComponent: root.components[slot.modelData]
         }
       }
     }
+  }
 
-    // ---- Cartões ----
-
-    // Música direto sobre o papel de parede, sem cartão.
-    Item {
-      id: media
-      readonly property real stageValue: root.stage(1)
-      width: parent.width
-      height: desktopMedia.height + 30
-      visible: Lyrics.player !== null
-      opacity: stageValue
-      transform: Translate { y: (1 - media.stageValue) * 28 }
-
-      DesktopMedia {
-        id: desktopMedia
-        y: 4
-        width: parent.width
-      }
-    }
-
-    // Continue jogando (Steam).
-    SteamCard {
-      id: steam
-      readonly property real stageValue: root.stage(2)
-      width: parent.width
+  Component {
+    id: clockWidget
+    ClockWidget {
       shown: root.shown
-      opacity: stageValue
-      transform: Translate { y: (1 - steam.stageValue) * 28 }
+      targetScreen: root.targetScreen
     }
+  }
 
-    SystemCard {
-      id: system
+  Component {
+    id: mediaWidget
+    MediaWidget {}
+  }
+
+  Component {
+    id: messagesWidget
+    MessagesWidget {
+      targetScreen: root.targetScreen
+    }
+  }
+
+  Component {
+    id: steamWidget
+    SteamWidget {
       shown: root.shown
-      readonly property real stageValue: root.stage(3)
-      width: parent.width
-      opacity: stageValue
-      transform: Translate { y: (1 - system.stageValue) * 28 }
     }
+  }
 
+  Component {
+    id: agendaWidget
+    AgendaWidget {
+      targetScreen: root.targetScreen
+    }
+  }
+
+  Component {
+    id: systemWidget
+    SystemWidget {
+      shown: root.shown
+    }
   }
 }

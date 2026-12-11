@@ -29,7 +29,7 @@ Item {
             color: root.checked ? Theme.crust : Theme.text
 
             Behavior on x {
-                NumberAnimation { duration: Config.motion_fast_effect_ms; easing.type: Easing.OutCubic }
+                NumberAnimation { duration: Config.motion_fast_effect_ms; easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve }
             }
             Behavior on color { ColorAnimation { duration: Config.ui_color_ms } }
         }

@@ -2,6 +2,7 @@ pragma Singleton
 
 import qs.config
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Io
 import QtQuick
 
@@ -37,27 +38,42 @@ Singleton {
             scan.running = true
     }
 
+    // Manda um steam:// para a Steam aberta. Se ela roda dentro do gamescope,
+    // o resultado aparece lá: traz a janela do gamescope à frente.
+    function open(url: string): void {
+        Quickshell.execDetached(["steam", url])
+        if (root.host)
+            root.focusWindow(root.host)
+    }
+
+    function focusWindow(address: string): void {
+        if (Hypr.isMinimized(address))
+            Hypr.restoreWindow(address)
+        else
+            Hypr.focusWindow(address)
+    }
+
     function launch(appid: string): void {
-        Quickshell.execDetached(["steam", `steam://rungameid/${appid}`])
+        root.open(`steam://rungameid/${appid}`)
     }
 
     // Página do jogo na biblioteca da Steam.
     function showInLibrary(appid: string): void {
-        Quickshell.execDetached(["steam", `steam://nav/games/details/${appid}`])
+        root.open(`steam://nav/games/details/${appid}`)
     }
 
     function openLibrary(): void {
-        Quickshell.execDetached(["steam", "steam://open/games"])
+        root.open("steam://open/games")
     }
 
     function showDownloads(): void {
-        Quickshell.execDetached(["steam", "steam://open/downloads"])
+        root.open("steam://open/downloads")
     }
 
     // Abre o diálogo de instalação da Steam (ela confere se o jogo é seu e
     // pergunta a biblioteca) e passa a acompanhar o download.
     function install(appid: string): void {
-        Quickshell.execDetached(["steam", `steam://install/${appid}`])
+        root.open(`steam://install/${appid}`)
         root.watchTicks = 150   // ~5 min esperando o download aparecer
         poll.restart()
     }
@@ -65,13 +81,13 @@ Singleton {
     // Abre a confirmação de desinstalação da Steam (nada é apagado sem ela)
     // e acompanha até o jogo sumir da biblioteca local.
     function uninstall(appid: string): void {
-        Quickshell.execDetached(["steam", `steam://uninstall/${appid}`])
+        root.open(`steam://uninstall/${appid}`)
         root.watchTicks = 90    // ~3 min esperando a confirmação
         poll.restart()
     }
 
     function openStorePage(appid: string): void {
-        Quickshell.execDetached(["steam", `steam://store/${appid}`])
+        root.open(`steam://store/${appid}`)
     }
 
     // "steam_app_1234" (classe das janelas de jogos) → "1234".
@@ -82,6 +98,76 @@ Singleton {
     function gameForWindow(appId: string): var {
         const id = root.appIdFromWindow(appId)
         return id ? root.byAppId[id] ?? null : null
+    }
+
+    // Como gameForWindow, mas também reconhece a janela do gamescope pelo
+    // jogo que roda dentro dela.
+    function gameForToplevel(toplevel: var): var {
+        const byClass = root.gameForWindow(toplevel?.wayland?.appId ?? "")
+        if (byClass)
+            return byClass
+        const address = Hypr.normalizeAddress(toplevel?.address)
+        for (const appid in root.nestedGames)
+            if (Hypr.normalizeAddress(root.nestedGames[appid]) === address)
+                return root.byAppId[appid] ?? null
+        return null
+    }
+
+    // appid → endereço da janela de cada jogo aberto: as steam_app_* e os
+    // que rodam dentro do gamescope.
+    readonly property var runningGames: {
+        const map = Object.assign({}, root.nestedGames)
+        for (const toplevel of Hyprland.toplevels.values) {
+            const appid = root.appIdFromWindow(toplevel.wayland?.appId ?? toplevel.lastIpcObject?.class ?? "")
+            if (appid)
+                map[appid] = toplevel.address
+        }
+        return map
+    }
+
+    // --- Steam dentro do gamescope ------------------------------------------
+
+    // Lá dentro o Hyprland só vê uma janela "gamescope"; o script descobre,
+    // pelos processos, se a Steam e quais jogos estão nela.
+    // Endereço da janela do gamescope onde a Steam roda ("" fora dele).
+    property string host: ""
+    // appid → endereço da janela do gamescope em que o jogo roda.
+    property var nestedGames: ({})
+
+    readonly property bool hasGamescope: Hyprland.toplevels.values
+        .some(toplevel => (toplevel.wayland?.appId ?? "").startsWith("gamescope"))
+    onHasGamescopeChanged: {
+        if (hasGamescope)
+            nestedScan.running = true
+        else {
+            host = ""
+            nestedGames = {}
+        }
+    }
+
+    Timer {
+        interval: 3000
+        repeat: true
+        running: root.enabled && root.hasGamescope
+        onTriggered: nestedScan.running = true
+    }
+
+    Process {
+        id: nestedScan
+        command: ["python3", "-I", root.script, "--running"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const data = JSON.parse(text)
+                    root.host = data.host ?? ""
+                    if (JSON.stringify(data.games ?? {}) !== JSON.stringify(root.nestedGames))
+                        root.nestedGames = data.games ?? {}
+                } catch (error) {
+                    root.host = ""
+                    root.nestedGames = {}
+                }
+            }
+        }
     }
 
     function iconFor(appId: string): string {

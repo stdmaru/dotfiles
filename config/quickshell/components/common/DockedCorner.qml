@@ -37,8 +37,8 @@ Item {
             target: corner
             property: "value"
             to: corner.radius
-            duration: 160
-            easing.type: Easing.OutCubic
+            duration: Config.ms(160)
+            easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve
         }
     }
 }

@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 
+import qs.components.common as Common
 import qs.config
 import qs.controllers
 import Qt5Compat.GraphicalEffects
@@ -46,15 +47,69 @@ Rectangle {
   readonly property bool synced: Lyrics.status === "ready" && Lyrics.sync !== "plain"
   readonly property bool plain: Lyrics.status === "ready" && Lyrics.sync === "plain"
 
-  // Posição da música, lida a cada quadro enquanto toca.
+  // Posição da música. Cada leitura redesenha a janela inteira que contém a
+  // letra, então só é lida a cada quadro quando algo anima com o tempo: o
+  // preenchimento das palavras (letra sincronizada por palavra) e os pontos
+  // de uma pausa. No resto, um timer acorda exatamente no próximo limite (o
+  // fim do verso ou o início da próxima parada).
   property real time: 0
   function readTime(): void {
     if (root.player)
       root.time = root.player.position
   }
-  FrameAnimation {
-    running: root.active && root.synced && (root.player?.isPlaying ?? false)
-    onTriggered: root.readTime()
+  readonly property bool playing: root.active && root.synced && (root.player?.isPlaying ?? false)
+  readonly property bool continuous: Lyrics.sync === "word" || root.centerStop?.kind === "gap"
+
+  // 60 leituras por segundo bastam para o preenchimento andar liso (a
+  // cada quadro de um monitor de 144 Hz custava 2,4 vezes mais). No relógio
+  // compartilhado, caem no mesmo quadro que os ícones animados.
+  Common.FrameClockUser {
+    running: root.playing && root.continuous
+    onTicked: root.readTime()
+  }
+
+  Timer {
+    id: boundaryTimer
+    onTriggered: {
+      root.readTime()
+      root.scheduleBoundary()
+    }
+  }
+
+  function scheduleBoundary(): void {
+    if (!root.playing || root.continuous) {
+      boundaryTimer.stop()
+      return
+    }
+    const stop = root.centerStop
+    const next = root.stops[root.stopIndex + 1]
+    let target = next ? next.start : Infinity
+    if (stop && stop.start > root.time)
+      target = Math.min(target, stop.start)
+    if (stop && stop.kind === "line" && stop.end > root.time)
+      target = Math.min(target, stop.end)
+    if (!isFinite(target)) {
+      boundaryTimer.stop()
+      return
+    }
+    const rate = root.player?.rate || 1
+    boundaryTimer.interval = Math.max(16, Math.ceil((target - root.time) / rate * 1000) + 10)
+    boundaryTimer.restart()
+  }
+
+  function resync(): void {
+    root.readTime()
+    root.scheduleBoundary()
+  }
+  onPlayingChanged: resync()
+  onContinuousChanged: resync()
+  onStopsChanged: resync()
+
+  // Avançar ou voltar a música muda a posição fora do ritmo previsto.
+  Connections {
+    target: root.player
+    enabled: root.playing
+    function onPositionChanged(): void { root.resync() }
   }
   Timer {
     running: root.active && root.synced && !(root.player?.isPlaying ?? false)
@@ -136,7 +191,7 @@ Rectangle {
     enabled: !root.embedded && !root.onWallpaper
     opacity: enabled && art.status === Image.Ready ? 1 : 0
     visible: opacity > 0
-    Behavior on opacity { NumberAnimation { duration: 400; easing.type: Easing.OutCubic } }
+    Behavior on opacity { NumberAnimation { duration: Config.ms(400); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve } }
 
     layer.enabled: true
     layer.effect: OpacityMask {
@@ -239,8 +294,8 @@ Rectangle {
         property: "y"
         from: 26
         to: 0
-        duration: 420
-        easing.type: Easing.OutCubic
+        duration: Config.ms(420)
+        easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve
       }
 
       Repeater {
@@ -331,8 +386,8 @@ Rectangle {
           running: false
           from: 0.25
           to: 1
-          duration: 380
-          easing.type: Easing.OutCubic
+          duration: Config.ms(380)
+          easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve
         }
 
         Column {

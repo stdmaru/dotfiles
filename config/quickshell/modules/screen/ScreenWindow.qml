@@ -88,7 +88,7 @@ PanelWindow {
       visible: opacity > 0
 
       Behavior on opacity {
-        NumberAnimation { duration: Config.motion_effect_ms; easing.type: Easing.OutCubic }
+        NumberAnimation { duration: Config.motion_effect_ms; easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve }
       }
 
       sourceComponent: ScreenFrame {

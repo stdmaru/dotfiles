@@ -15,6 +15,7 @@ import json
 import os
 import re
 import struct
+import subprocess
 import sys
 
 STEAMID64_BASE = 76561197960265728
@@ -353,8 +354,79 @@ def library_games(root):
     return sorted(games.values(), key=lambda game: game["name"].lower())
 
 
+# --- Steam dentro do gamescope ------------------------------------------------
+
+LAUNCH = re.compile(rb"\bSteamLaunch\b.*?\bAppId=(\d+)")
+
+
+def process_table():
+    """pid → (ppid, comm, cmdline) de todos os processos visíveis."""
+    table = {}
+    for name in os.listdir("/proc"):
+        if not name.isdigit():
+            continue
+        try:
+            with open(f"/proc/{name}/stat", "rb") as file:
+                stat = file.read()
+            with open(f"/proc/{name}/cmdline", "rb") as file:
+                cmdline = file.read()
+        except OSError:
+            continue
+        # comm vai entre parênteses e pode conter espaços: o resto vem depois do último ")".
+        comm = stat[stat.index(b"(") + 1:stat.rindex(b")")].decode("utf-8", "replace")
+        ppid = int(stat[stat.rindex(b")") + 2:].split()[1])
+        table[int(name)] = (ppid, comm, cmdline)
+    return table
+
+
+def gamescope_ancestor(table, pid):
+    """pid do gamescope que contém o processo, ou None (fora do gamescope)."""
+    seen = set()
+    while pid > 1 and pid in table and pid not in seen:
+        seen.add(pid)
+        ppid, comm, _ = table[pid]
+        if comm.startswith("gamescope") and comm != "gamescopereaper":
+            return pid
+        pid = ppid
+    return None
+
+
+def running_in_gamescope():
+    """Jogos e Steam rodando dentro do gamescope, com o endereço da janela do
+    gamescope no Hyprland (lá dentro as janelas não aparecem como steam_app_*):
+    {"host": endereço | null, "games": {appid: endereço}}."""
+    try:
+        clients = json.loads(subprocess.run(["hyprctl", "clients", "-j"], capture_output=True,
+                                            timeout=3).stdout or b"[]")
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        clients = []
+    windows = {client.get("pid"): client.get("address") for client in clients}
+    result = {"host": None, "games": {}}
+    if not windows:
+        return result
+    table = process_table()
+    try:
+        with open(os.path.expanduser("~/.steam/steam.pid")) as file:
+            steam_pid = int(file.read().strip())
+        host = gamescope_ancestor(table, steam_pid)
+        result["host"] = windows.get(host) if host else None
+    except (OSError, ValueError):
+        pass
+    for pid, (_, comm, cmdline) in table.items():
+        if comm != "reaper":
+            continue
+        match = LAUNCH.search(cmdline.replace(b"\0", b" "))
+        host = gamescope_ancestor(table, pid) if match else None
+        if host and windows.get(host):
+            result["games"][match.group(1).decode()] = windows[host]
+    return result
+
+
 def main():
     root = steam_root()
+    if len(sys.argv) == 2 and sys.argv[1] == "--running":
+        json.dump(running_in_gamescope(), sys.stdout)
+        return
     if len(sys.argv) == 3 and sys.argv[1] == "--achievements":
         appid = sys.argv[2]
         account = account_id(root) if root else None

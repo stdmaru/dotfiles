@@ -16,7 +16,7 @@ Item {
     property real shownValue: Math.max(0, Math.min(1, value)) * reveal
     Behavior on shownValue {
         enabled: root.reveal >= 1
-        NumberAnimation { duration: 600; easing.type: Easing.OutCubic }
+        NumberAnimation { duration: Config.ms(600); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve }
     }
 
     readonly property real radius: (Math.min(width, height) - thickness) / 2

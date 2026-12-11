@@ -99,7 +99,7 @@ Item {
   readonly property bool hasOverflow: groups.count > maxApps
   readonly property int shownAppCount: hasOverflow ? maxApps - 1 : maxApps
 
-  Behavior on opacity { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
+  Behavior on opacity { NumberAnimation { duration: Config.ms(300); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve } }
 
   Row {
     anchors.centerIn: parent
@@ -171,7 +171,7 @@ Item {
               target: lockNotificationItem
               property: "scale"
               to: 1.04
-              duration: 260
+              duration: Config.ms(260)
               easing.type: Easing.BezierSpline
               easing.bezierCurve: Config.motion_spatial_curve
             }
@@ -179,16 +179,16 @@ Item {
               target: lockNotificationItem
               property: "opacity"
               to: 1
-              duration: 220
-              easing.type: Easing.OutCubic
+              duration: Config.ms(220)
+              easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve
             }
           }
           NumberAnimation {
             target: lockNotificationItem
             property: "scale"
             to: 1
-            duration: 150
-            easing.type: Easing.OutCubic
+            duration: Config.ms(150)
+            easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve
           }
         }
 
@@ -340,27 +340,29 @@ Item {
                 target: countCurrent
                 property: "y"
                 to: appCountRoller.height
-                duration: 190
-                easing.type: Easing.InCubic
+                duration: Config.ms(190)
+                easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_exit_curve
               }
               NumberAnimation {
                 target: countCurrent
                 property: "opacity"
                 to: 0
-                duration: 150
+                duration: Config.ms(150)
+                easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve
               }
               NumberAnimation {
                 target: countIncoming
                 property: "y"
                 to: 0
-                duration: 220
-                easing.type: Easing.OutCubic
+                duration: Config.ms(220)
+                easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve
               }
               NumberAnimation {
                 target: countIncoming
                 property: "opacity"
                 to: 1
-                duration: 150
+                duration: Config.ms(150)
+                easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve
               }
               onFinished: {
                 appCountRoller.displayedCount = appCountRoller.incomingCount

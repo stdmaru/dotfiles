@@ -5,8 +5,8 @@ import qs.controllers
 import qs.modules.systempanel
 import QtQuick
 
-// Sistema: anéis de CPU, RAM e GPU com o histórico, rede, processos e
-// discos.
+// Sistema: CPU (com a RAM) e GPU (com a VRAM), cada um com anel de uso,
+// histórico e termômetro; rede, processos e discos.
 Rectangle {
   id: card
 
@@ -33,9 +33,6 @@ Rectangle {
 
   function degrees(value: real): string {
     return `${Math.round(value)}${Config.temperature_metric}`
-  }
-  function temperatureColor(value: real): color {
-    return value >= 90 ? Theme.red : value >= 75 ? Theme.yellow : Theme.subtext0
   }
   function usageColor(value: real, base: color): color {
     return value >= 0.92 ? Theme.red : value >= 0.8 ? Theme.yellow : base
@@ -91,59 +88,45 @@ Rectangle {
       }
     }
 
-    // ---- CPU, RAM e GPU ----
+    // ---- CPU (com a RAM) e GPU (com a VRAM) ----
 
     Row {
       id: gauges
       width: parent.width
       spacing: 8
 
-      readonly property int count: card.hasGpu ? 3 : 2
+      readonly property int count: card.hasGpu ? 2 : 1
       readonly property real tileWidth: (width - spacing * (count - 1)) / count
 
       ResourceTile {
         label: "CPU"
         model: System.cpuModel.replace(/^(AMD|Intel)\s+/, "")
+        info: `carga ${System.loadAvg[0].toFixed(2)}`
         value: System.cpuPerc
         accent: Theme.blue
         history: System.cpuHistory
-        primary: System.cpuTemp > 0 ? card.degrees(System.cpuTemp) : ""
-        primaryColor: card.temperatureColor(System.cpuTemp)
-        secondary: `carga ${System.loadAvg.map(value => value.toFixed(2)).join("  ")}`
-      }
-
-      ResourceTile {
-        readonly property var used: System.formatKib(System.memUsed)
-        readonly property var total: System.formatKib(System.memTotal)
-        label: "RAM"
-        model: "Memória"
-        value: System.memPerc
-        accent: Theme.mauve
-        history: System.memHistory
-        primary: `${used.value.toFixed(1)} ${used.unit}`
-        primaryColor: Theme.text
-        secondary: `de ${total.value.toFixed(1)} ${total.unit}`
+        memLabel: "RAM"
+        memUsed: System.memUsed * 1024
+        memTotal: System.memTotal * 1024
+        temperature: System.cpuTemp
+        // Ryzen 7 5800X: o boost esquenta até perto do Tjmax de 90°.
+        limits: [60, 75, 88]
       }
 
       ResourceTile {
         visible: card.hasGpu
         label: "GPU"
         model: System.gpuModel
+        info: isNaN(System.gpuPower) ? "" : `${Math.round(System.gpuPower)} W`
         value: System.gpuPerc
         accent: Theme.green
         history: System.gpuHistory
-        primary: {
-          const parts = []
-          if (System.gpuTemp > 0)
-            parts.push(card.degrees(System.gpuTemp))
-          if (!isNaN(System.gpuPower))
-            parts.push(`${Math.round(System.gpuPower)} W`)
-          return parts.join(" · ")
-        }
-        primaryColor: card.temperatureColor(System.gpuTemp)
-        secondary: System.vramTotal > 0
-          ? `VRAM ${(System.vramUsed / 1024).toFixed(1)} de ${Math.round(System.vramTotal / 1024)} GiB`
-          : ""
+        memLabel: "VRAM"
+        memUsed: System.vramUsed * 1048576
+        memTotal: System.vramTotal * 1048576
+        temperature: System.gpuTemp
+        // RTX 3060: o GPU Boost passa a cortar o clock em 83°.
+        limits: [55, 70, 83]
       }
     }
 
@@ -467,7 +450,7 @@ Rectangle {
                 color: processRow.byMem ? Theme.mauve : Theme.blue
 
                 Behavior on width {
-                  NumberAnimation { duration: 400; easing.type: Easing.OutCubic }
+                  NumberAnimation { duration: Config.ms(400); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve }
                 }
               }
             }
@@ -485,85 +468,380 @@ Rectangle {
     }
   }
 
-  // Um recurso: anel de uso, detalhes ao lado e o histórico embaixo.
+  // Termômetro: tubo com escala de 30° a 100° e bulbo embaixo; o líquido
+  // sobe e muda de cor com a temperatura.
+  component Thermometer: Item {
+    id: thermo
+
+    property real temperature
+    property color tone
+
+    readonly property real minimum: 30
+    readonly property real maximum: 100
+    function levelOf(value: real): real {
+      return Math.max(0, Math.min(1, (value - minimum) / (maximum - minimum)))
+    }
+
+    property real level: temperature > 0 ? levelOf(temperature) : 0
+    Behavior on level {
+      NumberAnimation { duration: Config.ms(700); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve }
+    }
+
+    readonly property real bulbSize: 18
+    readonly property real tubeWidth: 8
+    readonly property real tubeX: bulbSize / 2
+    readonly property real bulbCenter: height - bulbSize / 2
+    // Altura útil da escala: do topo do bulbo ao topo do tubo.
+    readonly property real scaleBottom: bulbCenter - bulbSize / 2
+    readonly property real scaleTop: tubeWidth / 2 + 2
+    function yOf(fraction: real): real {
+      return scaleBottom - fraction * (scaleBottom - scaleTop)
+    }
+
+    width: bulbSize + 20
+    implicitHeight: 60
+
+    // Brilho do bulbo, mais forte quanto mais quente.
+    Rectangle {
+      x: thermo.tubeX - width / 2
+      y: thermo.bulbCenter - height / 2
+      width: thermo.bulbSize + 8
+      height: width
+      radius: width / 2
+      color: Theme.alpha(thermo.tone, 0.08 + 0.22 * thermo.level)
+      visible: thermo.temperature > 0
+    }
+
+    // Vidro: tubo e bulbo.
+    Rectangle {
+      x: thermo.tubeX - width / 2
+      width: thermo.tubeWidth
+      height: thermo.bulbCenter
+      radius: width / 2
+      color: Theme.surface1
+    }
+
+    Rectangle {
+      x: thermo.tubeX - width / 2
+      y: thermo.bulbCenter - height / 2
+      width: thermo.bulbSize
+      height: width
+      radius: width / 2
+      color: Theme.surface1
+    }
+
+    // Líquido.
+    Rectangle {
+      x: thermo.tubeX - width / 2
+      y: thermo.yOf(thermo.level)
+      width: thermo.tubeWidth - 4
+      height: thermo.bulbCenter - y
+      radius: width / 2
+      color: thermo.tone
+      visible: thermo.temperature > 0
+
+      // Reflexo do vidro.
+      Rectangle {
+        x: 1
+        y: 3
+        width: 1.5
+        height: Math.max(0, parent.height - 6)
+        radius: 1
+        color: Qt.rgba(1, 1, 1, 0.3)
+      }
+    }
+
+    Rectangle {
+      x: thermo.tubeX - width / 2
+      y: thermo.bulbCenter - height / 2
+      width: thermo.bulbSize - 6
+      height: width
+      radius: width / 2
+      color: thermo.temperature > 0 ? thermo.tone : Theme.overlay0
+
+      Rectangle {
+        x: parent.width * 0.24
+        y: parent.height * 0.2
+        width: parent.width * 0.26
+        height: width
+        radius: width / 2
+        color: Qt.rgba(1, 1, 1, 0.35)
+      }
+    }
+
+    // Escala.
+    Repeater {
+      model: [40, 60, 80, 100]
+
+      delegate: Item {
+        id: tick
+        required property int modelData
+        readonly property bool passed: thermo.temperature >= modelData
+
+        x: thermo.tubeX + thermo.tubeWidth / 2 + 2
+        y: thermo.yOf(thermo.levelOf(modelData))
+        width: thermo.width - x
+        height: 1
+
+        Rectangle {
+          width: 3
+          height: 1
+          color: Theme.alpha(Theme.text, 0.25)
+        }
+
+        Text {
+          x: 5
+          anchors.verticalCenter: parent.verticalCenter
+          text: tick.modelData
+          color: tick.passed ? thermo.tone : Theme.overlay0
+          font.family: Theme.font_ui
+          font.pixelSize: 8
+        }
+      }
+    }
+  }
+
+  // Um processador e a sua memória: anel de uso, memória ao lado, o
+  // histórico embaixo e o termômetro na coluna da direita.
   component ResourceTile: Rectangle {
     id: tile
 
     property string label
     property string model
+    property string info
     property real value
     property color accent
     property var history: []
-    property string primary
-    property color primaryColor: Theme.text
-    property string secondary
+    property string memLabel
+    property real memUsed      // bytes
+    property real memTotal     // bytes
+    property real temperature
+    // Fim das faixas normal, moderada e elevada; a partir do último, crítica.
+    property var limits: [60, 75, 88]
+
+    // Verde até 10° antes do fim da faixa normal, amarelo pelas faixas
+    // moderada e elevada e vermelho só nos últimos graus antes da crítica.
+    function temperatureColor(value: real): color {
+      if (value <= 0)
+        return Theme.overlay1
+      const lerp = (a, b, t) => Qt.rgba(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, 1)
+      const greenEnd = limits[0] - 10
+      const yellowStart = limits[1] - 5
+      const redStart = limits[2] - 4
+      if (value <= greenEnd)
+        return Theme.green
+      if (value <= yellowStart)
+        return lerp(Theme.green, Theme.yellow, (value - greenEnd) / (yellowStart - greenEnd))
+      if (value <= redStart)
+        return Theme.yellow
+      if (value < limits[2])
+        return lerp(Theme.yellow, Theme.red, (value - redStart) / (limits[2] - redStart))
+      return Theme.red
+    }
+    function temperatureState(value: real): string {
+      return value <= 0 ? "sem leitura" : value < limits[0] ? "normal"
+        : value < limits[1] ? "moderada" : value < limits[2] ? "elevada" : "crítica"
+    }
+    function usageColor(value: real, base: color): color {
+      return value >= 0.92 ? Theme.red : value >= 0.8 ? Theme.yellow : base
+    }
+
+    readonly property real memPerc: memTotal > 0 ? memUsed / memTotal : 0
+    readonly property color memColor: usageColor(memPerc, Theme.mauve)
+    property color tempColor: temperatureColor(temperature)
+    Behavior on tempColor { ColorAnimation { duration: Config.ms(600) } }
 
     width: parent?.tileWidth ?? 0
-    height: 132
+    height: 148
     radius: Theme.radius_s
     color: Theme.alpha(Theme.text, 0.04)
     clip: true
 
-    UsageGauge {
-      id: gauge
-      x: 10
-      y: 10
-      width: 64
-      height: 64
-      thickness: 6
-      value: tile.value
-      color: tile.value >= 0.92 ? Theme.red : tile.value >= 0.8 ? Theme.yellow : tile.accent
-      label: tile.label
-    }
+    // ---- Coluna do termômetro ----
 
-    Column {
-      anchors.left: gauge.right
-      anchors.leftMargin: 10
+    Rectangle {
+      id: thermoPanel
       anchors.right: parent.right
-      anchors.rightMargin: 10
-      anchors.verticalCenter: gauge.verticalCenter
-      spacing: 2
+      anchors.top: parent.top
+      anchors.bottom: parent.bottom
+      anchors.margins: 6
+      width: 54
+      radius: Theme.radius_s - 2
+      color: Theme.alpha(tile.tempColor, 0.08)
+      border.width: 1
+      border.color: Theme.alpha(tile.tempColor, 0.14)
 
       Text {
-        width: parent.width
-        visible: text.length > 0
-        elide: Text.ElideRight
-        text: tile.model
-        color: Theme.subtext0
-        font.family: Theme.font_ui
-        font.pixelSize: 10
+        id: tempValue
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: 8
+        text: tile.temperature > 0 ? `${Math.round(tile.temperature)}°` : "—"
+        color: tile.tempColor
+        font.family: Theme.font_display
+        font.pixelSize: 17
       }
 
       Text {
-        width: parent.width
-        visible: text.length > 0
-        elide: Text.ElideRight
-        text: tile.primary
-        color: tile.primaryColor
+        id: tempState
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: tempValue.bottom
+        anchors.topMargin: -3
+        text: tile.temperatureState(tile.temperature)
+        color: Theme.alpha(tile.tempColor, 0.85)
         font.family: Theme.font_ui
-        font.pixelSize: 13
+        font.pixelSize: 9
         font.weight: Font.DemiBold
       }
 
+      Thermometer {
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.horizontalCenterOffset: 3
+        anchors.top: tempState.bottom
+        anchors.topMargin: 8
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 10
+        temperature: tile.temperature
+        tone: tile.tempColor
+      }
+    }
+
+    // ---- Cabeçalho ----
+
+    Item {
+      id: tileHeader
+      x: 12
+      y: 10
+      width: thermoPanel.x - x - 10
+      height: 16
+
+      Row {
+        anchors.left: parent.left
+        anchors.right: infoLabel.left
+        anchors.rightMargin: 8
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: 6
+
+        Text {
+          id: tileLabel
+          anchors.verticalCenter: parent.verticalCenter
+          text: tile.label
+          color: tile.accent
+          font.family: Theme.font_ui
+          font.pixelSize: 12
+          font.weight: Font.Bold
+        }
+
+        Text {
+          anchors.verticalCenter: parent.verticalCenter
+          width: parent.width - tileLabel.width - parent.spacing
+          elide: Text.ElideRight
+          text: tile.model
+          color: Theme.subtext0
+          font.family: Theme.font_ui
+          font.pixelSize: 10
+        }
+      }
+
       Text {
-        width: parent.width
-        visible: text.length > 0
-        elide: Text.ElideRight
-        text: tile.secondary
+        id: infoLabel
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        text: tile.info
         color: Theme.overlay1
         font.family: Theme.font_ui
         font.pixelSize: 10
       }
     }
 
-    Sparkline {
+    // ---- Uso e memória ----
+
+    UsageGauge {
+      id: gauge
+      x: 10
+      y: tileHeader.y + tileHeader.height + 8
+      width: 62
+      height: 62
+      thickness: 6
+      value: tile.value
+      color: tile.usageColor(tile.value, tile.accent)
+      label: "uso"
+    }
+
+    Column {
+      anchors.left: gauge.right
+      anchors.leftMargin: 12
+      anchors.right: tileHeader.right
+      anchors.verticalCenter: gauge.verticalCenter
+      spacing: 4
+      visible: tile.memTotal > 0
+
+      Item {
+        width: parent.width
+        height: memTitle.implicitHeight
+
+        Text {
+          id: memTitle
+          text: tile.memLabel
+          color: tile.memColor
+          font.family: Theme.font_ui
+          font.pixelSize: 10
+          font.weight: Font.Bold
+        }
+
+        Text {
+          anchors.right: parent.right
+          text: `${Math.round(tile.memPerc * 100)}%`
+          color: Theme.overlay1
+          font.family: Theme.font_ui
+          font.pixelSize: 10
+        }
+      }
+
+      Text {
+        width: parent.width
+        elide: Text.ElideRight
+        textFormat: Text.StyledText
+        text: `${System.formatBytes(tile.memUsed)} <font color="${Theme.overlay1}" size="2">de ${System.formatBytes(tile.memTotal)}</font>`
+        color: Theme.text
+        font.family: Theme.font_ui
+        font.pixelSize: 14
+        font.weight: Font.DemiBold
+      }
+
+      Rectangle {
+        width: parent.width
+        height: 5
+        radius: 2.5
+        color: Theme.surface1
+
+        Rectangle {
+          width: Math.max(height, parent.width * Math.min(1, tile.memPerc))
+          height: parent.height
+          radius: parent.radius
+          color: tile.memColor
+
+          Behavior on width {
+            NumberAnimation { duration: Config.ms(400); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve }
+          }
+        }
+      }
+    }
+
+    // ---- Histórico de uso ----
+
+    Item {
       anchors.left: parent.left
-      anchors.right: parent.right
+      anchors.right: thermoPanel.left
+      anchors.rightMargin: 6
       anchors.bottom: parent.bottom
-      height: 44
-      values: tile.history
-      capacity: System.historyLength
-      color: tile.accent
+      height: 40
+
+      Sparkline {
+        anchors.fill: parent
+        values: tile.history
+        capacity: System.historyLength
+        color: tile.accent
+      }
     }
   }
 

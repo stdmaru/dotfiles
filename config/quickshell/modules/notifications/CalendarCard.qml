@@ -75,15 +75,15 @@ Rectangle {
                 target: calendarGrid
                 property: "x"
                 to: calendarGrid.width * root.slideDirection
-                duration: 100
-                easing.type: Easing.OutCubic
+                duration: Config.ms(100)
+                easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve
             }
             NumberAnimation {
                 target: calendarMonthTitle
                 property: "x"
                 to: calendarMonthTitle.width * root.slideDirection
-                duration: 100
-                easing.type: Easing.OutCubic
+                duration: Config.ms(100)
+                easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve
             }
         }
 
@@ -105,15 +105,15 @@ Rectangle {
                 target: calendarGrid
                 property: "x"
                 to: 0
-                duration: 100
-                easing.type: Easing.OutCubic
+                duration: Config.ms(100)
+                easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve
             }
             NumberAnimation {
                 target: calendarMonthTitle
                 property: "x"
                 to: 0
-                duration: 100
-                easing.type: Easing.OutCubic
+                duration: Config.ms(100)
+                easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve
             }
         }
     }

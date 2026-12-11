@@ -62,8 +62,8 @@ Singleton {
         target: root
         property: "opacity"
         to: 1
-        duration: 130
-        easing.type: Easing.OutCubic
+        duration: Config.ms(130)
+        easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve
     }
 
     NumberAnimation {
@@ -71,8 +71,8 @@ Singleton {
         target: root
         property: "opacity"
         to: 0
-        duration: 100
-        easing.type: Easing.InCubic
+        duration: Config.ms(100)
+        easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_exit_curve
         onFinished: {
             if (root.activeTarget)
                 return

@@ -42,6 +42,12 @@ Singleton {
     property string updatedAt: ""
     // Último erro da leitura (vazio quando deu certo).
     property string lastError: ""
+    // A última leitura falhou (ou a internet caiu): nada é exibido, nem os
+    // dados antigos, e a interface mostra o clima como indisponível.
+    property bool failed: false
+    // Sem internet segundo o NetworkManager ("unknown" ainda conta como
+    // conectado, para não acusar falha enquanto ele verifica).
+    readonly property bool offline: ["none", "limited", "portal"].includes(Network.connectivity)
 
     // Serviços disponíveis; o primeiro é o padrão.
     readonly property list<WeatherProvider> providers: [
@@ -73,7 +79,8 @@ Singleton {
     readonly property bool coolingDown: now - lastRequestAt < manualCooldownMs
     readonly property int cooldownRemainingSec:
         Math.max(0, Math.ceil((lastRequestAt + manualCooldownMs - now) / 1000))
-    readonly property bool canRefresh: configured && !refreshing && !coolingDown
+    // Depois de uma falha, tentar de novo não espera o intervalo.
+    readonly property bool canRefresh: configured && !refreshing && (!coolingDown || failed)
     // A próxima leitura ignora o cache.
     property bool forceNext: false
 
@@ -124,16 +131,28 @@ Singleton {
         if (!root.started)
             return
         root.autoLocatedAt = 0
-        root.hasData = false
-        root._current = null
-        root._forecast = null
+        root.failed = false
+        root.clearWeather()
         restartTimer.restart()
     }
 
     // Sem serviço ou local, o que foi lido antes não vale mais.
     onConfiguredChanged: {
-        if (!root.configured)
-            root.hasData = false
+        if (!root.configured) {
+            root.clearWeather()
+            root.failed = false
+        }
+    }
+
+    // A internet caiu: o clima some na hora, em vez de os dados antigos
+    // ficarem à mostra até a próxima leitura; voltou: lê de novo.
+    onOfflineChanged: {
+        if (!root.started || !root.configured)
+            return
+        if (root.offline)
+            root.fail("Sem conexão com a internet.")
+        else
+            restartTimer.restart()
     }
 
     // Agrupa as várias mudanças de uma gravação das preferências.
@@ -219,6 +238,10 @@ Singleton {
     function refreshWeather(): void {
         if (!root.started || !root.configured || root.refreshing)
             return
+        if (root.offline) {
+            root.fail("Sem conexão com a internet.")
+            return
+        }
         root.refreshing = true
 
         const autoStale = Date.now() > root.autoLocatedAt + root.autoLocationIntervalMin * 60 * 1000
@@ -244,9 +267,9 @@ Singleton {
             }
             // Sem detecção: segue com o último local conhecido, se houver.
             if (root.prefs.latitude === 0 && root.prefs.longitude === 0) {
-                root.lastError = error
                 root.refreshing = false
                 root.forceNext = false
+                root.fail(error)
                 return
             }
             loadCurrent()
@@ -292,8 +315,9 @@ Singleton {
         root.lastRequestAt = root.now = Date.now()
         fetchFn(root.context(), (response, error) => {
             if (error) {
-                // Dados antigos do mesmo local são melhores do que nenhum.
-                done(cached.key === root.cacheKey() ? cached.data : null, error)
+                // Sem reaproveitar o cache vencido: o clima aparece como
+                // indisponível em vez de dados velhos como se fossem atuais.
+                done(null, error)
                 return
             }
             file.setText(JSON.stringify({ key: root.cacheKey(), savedAt: Date.now(), data: response }))
@@ -303,24 +327,53 @@ Singleton {
 
     function loadCurrent(): void {
         root.load(currentFile, root.provider.fetchCurrent, root.provider.currentIntervalMin, (data, error) => {
-            if (error)
+            if (error) {
                 console.warn(`Weather: condição atual: ${error}`)
-            root.lastError = error
-            root._current = data ?? root._current
+                root.refreshing = false
+                root.forceNext = false
+                root.fail(error)
+                return
+            }
+            root._current = data
             loadForecast()
         })
     }
 
     function loadForecast(): void {
         root.load(forecastFile, root.provider.fetchForecast, root.provider.forecastIntervalMin, (data, error) => {
-            if (error)
-                console.warn(`Weather: previsão: ${error}`)
-            root._forecast = data ?? root._forecast
             root.refreshing = false
             root.forceNext = false
-            if (root._current)
-                root.applyWeather(root.provider.normalize(root._current, root._forecast))
+            if (error) {
+                console.warn(`Weather: previsão: ${error}`)
+                root.fail(error)
+                return
+            }
+            root._forecast = data
+            root.lastError = ""
+            root.failed = false
+            root.applyWeather(root.provider.normalize(root._current, root._forecast))
         })
+    }
+
+    // Leitura falhou: some com tudo o que foi lido antes.
+    function fail(error: string): void {
+        root.lastError = error || "Não foi possível obter o clima."
+        root.failed = true
+        root.clearWeather()
+    }
+
+    function clearWeather(): void {
+        root.hasData = false
+        root._current = null
+        root._forecast = null
+        root.forecast = []
+        root.hourly = []
+        root.description = ""
+        root.updatedAt = ""
+        root.sunrise = ""
+        root.sunset = ""
+        root.windDeg = -1
+        root.windDirection = ""
     }
 
     function openInBrowser(): void {

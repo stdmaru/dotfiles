@@ -32,7 +32,7 @@ PanelWindow {
     Behavior on progress {
         NumberAnimation {
             duration: Dialogs.open ? 160 : 130
-            easing.type: Easing.OutCubic
+            easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve
         }
     }
 
@@ -76,7 +76,7 @@ PanelWindow {
             // Troca de passo em assistentes: a altura acompanha o conteúdo.
             Behavior on height {
                 enabled: root.progress === 1
-                NumberAnimation { duration: Config.ui_color_ms * 1.5; easing.type: Easing.OutCubic }
+                NumberAnimation { duration: Config.ui_color_ms * 1.5; easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve }
             }
 
             MouseArea {
@@ -310,7 +310,7 @@ PanelWindow {
                                         border.color: Theme.outline
 
                                         Behavior on color {
-                                            ColorAnimation { duration: Config.ui_color_ms; easing.type: Easing.OutCubic }
+                                            ColorAnimation { duration: Config.ui_color_ms; easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve }
                                         }
                                     }
                                 }
@@ -343,7 +343,7 @@ PanelWindow {
                                         border.color: choice.selected ? Theme.blue : Theme.outline
 
                                         Behavior on color {
-                                            ColorAnimation { duration: Config.ui_color_ms; easing.type: Easing.OutCubic }
+                                            ColorAnimation { duration: Config.ui_color_ms; easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve }
                                         }
 
                                         Text {

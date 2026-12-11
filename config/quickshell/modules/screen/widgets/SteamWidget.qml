@@ -1,10 +1,10 @@
 pragma ComponentBehavior: Bound
 
+import qs.components.common as Common
 import qs.config
 import qs.controllers
 import Qt5Compat.GraphicalEffects
 import Quickshell
-import Quickshell.Hyprland
 import QtQuick
 
 // Continue jogando (painel dos monitores secundários): o jogo da Steam mais
@@ -25,28 +25,15 @@ Item {
   readonly property var featured: recent[0] ?? null
   readonly property var others: recent.slice(1)
 
-  // appid → endereço da janela aberta do jogo.
-  readonly property var running: {
-    const map = {}
-    for (const toplevel of Hyprland.toplevels.values) {
-      const appClass = toplevel.wayland?.appId ?? toplevel.lastIpcObject?.class ?? ""
-      const appid = Steam.appIdFromWindow(appClass)
-      if (appid)
-        map[appid] = toplevel.address
-    }
-    return map
-  }
+  // appid → endereço da janela aberta do jogo (também dentro do gamescope).
+  readonly property var running: Steam.runningGames
 
   function play(game: var): void {
     const address = root.running[game.appid]
-    if (address) {
-      if (Hypr.isMinimized(address))
-        Hypr.restoreWindow(address)
-      else
-        Hypr.focusWindow(address)
-    } else {
+    if (address)
+      Steam.focusWindow(address)
+    else
       Steam.launch(game.appid)
-    }
   }
 
   // "há 2 dias", "ontem", "há 3 semanas"...
@@ -74,8 +61,10 @@ Item {
     return value < 10 ? `${value.toLocaleString(Qt.locale("pt_BR"), "f", 1)} h` : `${Math.round(value)} h`
   }
 
-  visible: Steam.enabled && featured !== null
-  height: visible ? column.height : 0
+  readonly property bool available: Steam.enabled && featured !== null
+
+  visible: available
+  height: column.height
 
   Column {
     id: column
@@ -129,8 +118,8 @@ Item {
           asynchronous: true
           opacity: status === Image.Ready ? 1 : 0
           scale: featuredMouse.containsMouse ? 1.04 : 1
-          Behavior on opacity { NumberAnimation { duration: 400 } }
-          Behavior on scale { NumberAnimation { duration: 600; easing.type: Easing.OutCubic } }
+          Behavior on opacity { NumberAnimation { duration: Config.ms(400); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve  } }
+          Behavior on scale { NumberAnimation { duration: Config.ms(600); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve } }
         }
 
         // Escurece à esquerda e embaixo, onde ficam o logo e os detalhes.
@@ -168,7 +157,7 @@ Item {
             width: parent.width * Math.max(0, featuredBox.progress)
             height: parent.height
             color: Theme.blue
-            Behavior on width { NumberAnimation { duration: 600; easing.type: Easing.OutCubic } }
+            Behavior on width { NumberAnimation { duration: Config.ms(600); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve } }
           }
         }
       }
@@ -207,11 +196,14 @@ Item {
             radius: 3
             color: Theme.green
 
-            SequentialAnimation on opacity {
+            // Pulsa a 30 quadros por segundo no relógio compartilhado: uma
+            // animação comum andaria a cada quadro do monitor (144 Hz) e
+            // redesenharia o painel inteiro.
+            Common.FrameClockUser {
               running: badgeDot.visible && root.shown
-              loops: Animation.Infinite
-              NumberAnimation { to: 0.3; duration: 900; easing.type: Easing.InOutSine }
-              NumberAnimation { to: 1; duration: 900; easing.type: Easing.InOutSine }
+              halfRate: true
+              onRunningChanged: if (!running) badgeDot.opacity = 1
+              onTicked: badgeDot.opacity = 0.65 + 0.35 * Math.cos(Date.now() / 1800 * 2 * Math.PI)
             }
           }
 
@@ -219,7 +211,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             text: featuredBox.isRunning ? "JOGANDO AGORA"
               : featuredBox.game?.download ? "DOWNLOAD"
-              : "CONTINUE JOGANDO"
+              : "CONTINUAR JOGANDO"
             color: featuredBox.isRunning ? Theme.green : Theme.subtext0
             font.family: Theme.font_ui
             font.pixelSize: 9
@@ -240,7 +232,7 @@ Item {
         color: Theme.alpha(Theme.crust, steamMouse.pressed ? 0.85 : steamMouse.containsMouse ? 0.75 : 0.6)
         border.width: 1
         border.color: Theme.alpha(Theme.text, steamMouse.containsMouse ? 0.22 : 0.1)
-        Behavior on color { ColorAnimation { duration: 150 } }
+        Behavior on color { ColorAnimation { duration: Config.ms(150) } }
 
         Row {
           id: steamRow
@@ -404,8 +396,8 @@ Item {
           : playMouse.pressed ? Qt.darker(Theme.green, 1.15)
           : playMouse.containsMouse ? Qt.lighter(Theme.green, 1.08) : Theme.green
         scale: playMouse.pressed ? 0.96 : 1
-        Behavior on color { ColorAnimation { duration: 150 } }
-        Behavior on scale { NumberAnimation { duration: 120 } }
+        Behavior on color { ColorAnimation { duration: Config.ms(150) } }
+        Behavior on scale { NumberAnimation { duration: Config.ms(120); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve  } }
 
         Row {
           id: playRow
@@ -536,15 +528,15 @@ Item {
           asynchronous: true
           opacity: status === Image.Ready ? 1 : 0
           scale: tileMouse.containsMouse ? 1.06 : 1
-          Behavior on opacity { NumberAnimation { duration: 400 } }
-          Behavior on scale { NumberAnimation { duration: 500; easing.type: Easing.OutCubic } }
+          Behavior on opacity { NumberAnimation { duration: Config.ms(400); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve  } }
+          Behavior on scale { NumberAnimation { duration: Config.ms(500); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve } }
         }
 
         // Hover: véu e o botão de jogar no centro.
         Rectangle {
           anchors.fill: parent
           color: Theme.alpha(Theme.crust, tileMouse.containsMouse ? 0.45 : 0)
-          Behavior on color { ColorAnimation { duration: 200 } }
+          Behavior on color { ColorAnimation { duration: Config.ms(200) } }
         }
 
         Rectangle {
@@ -555,8 +547,8 @@ Item {
           color: tile.isRunning ? Theme.alpha(Theme.text, 0.25) : Theme.green
           opacity: tileMouse.containsMouse ? 1 : 0
           scale: tileMouse.containsMouse ? 1 : 0.7
-          Behavior on opacity { NumberAnimation { duration: 180 } }
-          Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutBack } }
+          Behavior on opacity { NumberAnimation { duration: Config.ms(180); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve  } }
+          Behavior on scale { NumberAnimation { duration: Config.ms(220); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_pop_curve } }
 
           Text {
             anchors.centerIn: parent

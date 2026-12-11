@@ -46,7 +46,7 @@ Item {
   }
 
   height: header.height + (hasLyrics ? lyrics.height + 14 : 0)
-  Behavior on height { NumberAnimation { duration: 360; easing.type: Easing.OutCubic } }
+  Behavior on height { NumberAnimation { duration: Config.ms(360); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve } }
 
   // ---- Capa, faixa e controles ----
 
@@ -117,7 +117,7 @@ Item {
           sourceSize: Qt.size(168, 168)
           asynchronous: true
           opacity: status === Image.Ready ? 1 : 0
-          Behavior on opacity { NumberAnimation { duration: 300 } }
+          Behavior on opacity { NumberAnimation { duration: Config.ms(300); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve  } }
           layer.enabled: true
           layer.effect: OpacityMask {
             maskSource: Rectangle {
@@ -219,7 +219,7 @@ Item {
             height: seekArea.containsMouse ? 5 : 3
             radius: height / 2
             color: Theme.alpha(Theme.wallpaperText, 0.25)
-            Behavior on height { NumberAnimation { duration: 120 } }
+            Behavior on height { NumberAnimation { duration: Config.ms(120); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve  } }
 
             Rectangle {
               width: parent.width * track.progress
@@ -283,7 +283,7 @@ Item {
             color: Theme.wallpaperText
             opacity: root.player?.canTogglePlaying ? 1 : 0.4
             scale: playArea.pressed ? 0.9 : playArea.containsMouse ? 1.08 : 1
-            Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+            Behavior on scale { NumberAnimation { duration: Config.ms(140); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve } }
 
             CenteredGlyph {
               anchors.fill: parent
@@ -338,7 +338,7 @@ Item {
     // Visível mesmo antes de chegar a letra, para pedi-la; só aparece pronta.
     visible: root.lyricsOn && !!root.player
     opacity: root.hasLyrics ? 1 : 0
-    Behavior on opacity { NumberAnimation { duration: 300 } }
+    Behavior on opacity { NumberAnimation { duration: Config.ms(300); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve  } }
     onWallpaper: true
   }
 
@@ -369,7 +369,7 @@ Item {
       radius: width / 2
       color: button.active ? Theme.alpha(Theme.wallpaperText, 0.22)
         : buttonArea.containsMouse ? Theme.alpha(Theme.wallpaperText, 0.12) : "transparent"
-      Behavior on color { ColorAnimation { duration: 140 } }
+      Behavior on color { ColorAnimation { duration: Config.ms(140) } }
     }
 
     CenteredGlyph {
@@ -379,7 +379,7 @@ Item {
       font.pixelSize: button.size
       color: Theme.wallpaperText
       scale: buttonArea.pressed ? 0.88 : 1
-      Behavior on scale { NumberAnimation { duration: 120 } }
+      Behavior on scale { NumberAnimation { duration: Config.ms(120); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve  } }
     }
 
     MouseArea {

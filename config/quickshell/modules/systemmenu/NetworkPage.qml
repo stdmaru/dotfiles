@@ -37,7 +37,7 @@ Column {
         color: Theme.base
 
         Behavior on height {
-            NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+            NumberAnimation { duration: Config.ms(180); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve }
         }
 
         Text {
@@ -95,7 +95,7 @@ Column {
             color: Theme.alpha(statusCard.stateColor, pillMouse.containsMouse ? 0.24 : 0.15)
 
             Behavior on color {
-                ColorAnimation { duration: 140 }
+                ColorAnimation { duration: Config.ms(140) }
             }
 
             Row {
@@ -153,9 +153,9 @@ Column {
 
             Repeater {
                 model: [
-                    { glyph: "", label: "Download", value: Network.formatRate(Network.rxRate), color: Theme.sky },
-                    { glyph: "", label: "Upload", value: Network.formatRate(Network.txRate), color: Theme.mauve },
-                    { glyph: "", label: "Latência",
+                    { glyph: "\udb80\udc45", label: "Download", value: Network.formatRate(Network.rxRate), color: Theme.sky },
+                    { glyph: "\udb80\udc5d", label: "Upload", value: Network.formatRate(Network.txRate), color: Theme.mauve },
+                    { glyph: "\udb81\udd1b", label: "Latência",
                       value: Network.latencyMs >= 0 ? `${Network.latencyMs} ms` : "--", color: Theme.yellow }
                 ]
 
@@ -176,9 +176,8 @@ Column {
                             anchors.centerIn: parent
                             text: stat.modelData.glyph
                             color: stat.modelData.color
-                            font.family: Theme.font_awesome
-                            font.weight: Font.Black
-                            font.pixelSize: 9
+                            font.family: Theme.font_nerd
+                            font.pixelSize: 14
                         }
                     }
 
@@ -266,7 +265,7 @@ Column {
                     color: rowMouse.containsMouse ? Theme.surface0 : Theme.alpha(Theme.surface0, 0)
 
                     Behavior on color {
-                        ColorAnimation { duration: 120 }
+                        ColorAnimation { duration: Config.ms(120) }
                     }
 
                     Text {
@@ -328,11 +327,10 @@ Column {
                 anchors.verticalCenter: parent.verticalCenter
                 width: 30
                 horizontalAlignment: Text.AlignHCenter
-                text: "\uf3ed"
+                text: "\udb81\udd65"
                 color: Theme.green
-                font.family: Theme.font_awesome
-                font.weight: Font.Black
-                font.pixelSize: 18
+                font.family: Theme.font_nerd
+                font.pixelSize: 24
             }
 
             Column {
@@ -424,11 +422,11 @@ Column {
                 color: Theme.text
 
                 Behavior on x {
-                    NumberAnimation { duration: 360; easing.type: Easing.OutCubic }
+                    NumberAnimation { duration: Config.ms(360); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve }
                 }
             }
             Behavior on color {
-                ColorAnimation { duration: 120 }
+                ColorAnimation { duration: Config.ms(120) }
             }
             MouseArea {
                 anchors.fill: parent
@@ -464,15 +462,15 @@ Column {
                     properties: "scale"
                     from: 0
                     to: 1
-                    duration: 220
-                    easing.type: Easing.OutCubic
+                    duration: Config.ms(220)
+                    easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve
                 }
                 NumberAnimation {
                     properties: "opacity"
                     from: 0
                     to: 1
-                    duration: 220
-                    easing.type: Easing.OutCubic
+                    duration: Config.ms(220)
+                    easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve
                 }
             }
         }
@@ -482,14 +480,14 @@ Column {
                 NumberAnimation {
                     properties: "scale"
                     to: 0
-                    duration: 180
-                    easing.type: Easing.InCubic
+                    duration: Config.ms(180)
+                    easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_exit_curve
                 }
                 NumberAnimation {
                     properties: "opacity"
                     to: 0
-                    duration: 180
-                    easing.type: Easing.InCubic
+                    duration: Config.ms(180)
+                    easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_exit_curve
                 }
             }
         }
@@ -530,7 +528,7 @@ Column {
             clip: true
 
             Behavior on color {
-                ColorAnimation { duration: 140; easing.type: Easing.OutCubic }
+                ColorAnimation { duration: Config.ms(140); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve }
             }
 
             function connectWifi() {
@@ -582,8 +580,8 @@ Column {
 
             Behavior on height {
                 NumberAnimation {
-                    duration: 180
-                    easing.type: Easing.OutCubic
+                    duration: Config.ms(180)
+                    easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve
                 }
             }
 
@@ -704,13 +702,13 @@ Column {
                     color: forgetMouse.containsMouse ? Theme.surface1 : Theme.surface0
 
                     Behavior on scale {
-                        NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+                        NumberAnimation { duration: Config.ms(120); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve }
                     }
                     Behavior on color {
-                        ColorAnimation { duration: 140; easing.type: Easing.OutCubic }
+                        ColorAnimation { duration: Config.ms(140); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve }
                     }
                     Behavior on opacity {
-                        NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+                        NumberAnimation { duration: Config.ms(180); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve }
                     }
 
                     Row {
@@ -756,13 +754,13 @@ Column {
                     color: connectionActionMouse.containsMouse ? Theme.surface1 : Theme.surface0
 
                     Behavior on scale {
-                        NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+                        NumberAnimation { duration: Config.ms(120); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve }
                     }
                     Behavior on color {
-                        ColorAnimation { duration: 140; easing.type: Easing.OutCubic }
+                        ColorAnimation { duration: Config.ms(140); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve }
                     }
                     Behavior on opacity {
-                        NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+                        NumberAnimation { duration: Config.ms(180); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve }
                     }
 
                     Row {
@@ -865,10 +863,10 @@ Column {
                     color: connectMouse.containsMouse ? Theme.lavender : Theme.blue
 
                     Behavior on opacity {
-                        NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+                        NumberAnimation { duration: Config.ms(180); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve }
                     }
                     Behavior on scale {
-                        NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+                        NumberAnimation { duration: Config.ms(120); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve }
                     }
 
                     Text {

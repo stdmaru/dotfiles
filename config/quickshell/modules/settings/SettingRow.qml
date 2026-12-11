@@ -18,7 +18,7 @@ Item {
 
     readonly property QtObject group: Preferences.groups[categoryId]
     readonly property var value: group[setting.key]
-    readonly property bool isDefault: value === Preferences.defaultOf(categoryId, setting.key)
+    readonly property bool isDefault: Preferences.same(value, Preferences.defaultOf(categoryId, setting.key))
 
     function conditionHolds(condition: string): bool {
         if (!condition)
@@ -33,8 +33,9 @@ Item {
     }
 
     readonly property bool active: conditionHolds(setting.enabledWhen ?? "")
-    // Controles largos (o seletor de tema) ficam abaixo do rótulo, não ao lado.
-    readonly property bool wide: setting.type === "theme"
+    // Controles largos (o seletor de tema e listas ordenadas) ficam abaixo do
+    // rótulo, não ao lado.
+    readonly property bool wide: setting.type === "theme" || setting.type === "order"
 
     visible: conditionHolds(setting.visibleWhen ?? "")
     implicitHeight: wide
@@ -125,7 +126,18 @@ Item {
         y: 16 + Math.max(texts.implicitHeight, controls.implicitHeight) + 16
         active: row.wide
         enabled: row.active
-        sourceComponent: themeControl
+        sourceComponent: row.setting.type === "order" ? orderControl : themeControl
+    }
+
+    Component {
+        id: orderControl
+
+        OrderList {
+            width: wideControl.width
+            value: row.value ?? []
+            options: row.setting.options ?? []
+            onSelected: value => row.commit(value)
+        }
     }
 
     Component {

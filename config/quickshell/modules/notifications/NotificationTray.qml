@@ -68,7 +68,7 @@ Item {
     Behavior on expansionProgress {
         NumberAnimation {
             duration: Config.notification_panel_ms
-            easing.type: Easing.OutCubic
+            easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve
         }
     }
 
@@ -353,7 +353,7 @@ Item {
                                     }
 
                                     Behavior on opacity {
-                                        NumberAnimation{ duration: 180; easing.type: Easing.OutCubic}
+                                        NumberAnimation{ duration: Config.ms(180); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve}
                                     }
                                 }
                             }
@@ -401,7 +401,7 @@ Item {
                                             border.color: Theme.surface2
 
                                             Behavior on color {
-                                                ColorAnimation { duration: Config.ui_color_ms; easing.type: Easing.OutCubic }
+                                                ColorAnimation { duration: Config.ui_color_ms; easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve }
                                             }
 
                                             Rectangle {
@@ -413,7 +413,7 @@ Item {
                                                 color: doNotDisturbSwitch.checked ? Theme.crust : Theme.text
 
                                                 Behavior on x {
-                                                    NumberAnimation { duration: Config.ui_color_ms; easing.type: Easing.OutCubic }
+                                                    NumberAnimation { duration: Config.ui_color_ms; easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve }
                                                 }
                                             }
                                         }
@@ -444,7 +444,7 @@ Item {
                                         color: clearButton.hovered && clearButton.enabled ? Qt.tint(Theme.base, Theme.alpha(Theme.red, 0.12)) : Theme.base
 
                                         Behavior on color {
-                                            ColorAnimation { duration: Config.ui_color_ms; easing.type: Easing.OutCubic }
+                                            ColorAnimation { duration: Config.ui_color_ms; easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve }
                                         }
                                     }
                                 }

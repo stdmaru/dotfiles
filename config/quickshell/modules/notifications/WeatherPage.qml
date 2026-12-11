@@ -61,6 +61,10 @@ Item {
         return hours > 0 ? `${hours}h${rest > 0 ? ` ${String(rest).padStart(2, "0")}` : ""}` : `${rest} min`
     }
 
+    // Clima configurado mas sem dados por falha (sem internet ou erro do
+    // serviço): os cartões ficam vazios e o topo explica.
+    readonly property bool unavailable: Weather.configured && !Weather.hasData && Weather.failed
+
     // Uma frase sobre a chuva nas próximas horas.
     readonly property string rainOutlook: {
         const hours = Weather.hourly ?? []
@@ -124,7 +128,7 @@ Item {
                 scale: startArea.containsMouse && !startArea.pressed ? 1.03 : 1
 
                 Behavior on scale {
-                    NumberAnimation { duration: Config.ui_hover_ms; easing.type: Easing.OutCubic }
+                    NumberAnimation { duration: Config.ui_hover_ms; easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve }
                 }
 
                 Text {
@@ -191,7 +195,7 @@ Item {
                         color: Theme.overlay1
                         text: !Weather.configured ? "Ainda não configurado"
                             : Weather.hasData ? `Atualizado às ${Weather.updatedAt}`
-                            : Weather.lastError || "Carregando…"
+                            : root.unavailable ? "Indisponível" : "Carregando…"
                     }
                 }
 
@@ -239,7 +243,7 @@ Item {
                             }
 
                             Behavior on color {
-                                ColorAnimation { duration: Config.ui_color_ms; easing.type: Easing.OutCubic }
+                                ColorAnimation { duration: Config.ui_color_ms; easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve }
                             }
 
                             Text {
@@ -253,7 +257,7 @@ Item {
                                 text: headerButton.modelData.glyph
 
                                 Behavior on opacity {
-                                    NumberAnimation { duration: Config.ui_color_ms; easing.type: Easing.OutCubic }
+                                    NumberAnimation { duration: Config.ui_color_ms; easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve }
                                 }
 
                                 // Gira enquanto busca e termina a volta ao acabar.
@@ -319,6 +323,7 @@ Item {
                     anchors.right: heroRange.left
                     anchors.rightMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
+                    visible: !root.unavailable
                     spacing: 0
 
                     Text {
@@ -348,6 +353,113 @@ Item {
                         color: Theme.sky
                         visible: text !== ""
                         text: Weather.hasData ? root.rainOutlook : ""
+                    }
+                }
+
+                // Clima indisponível (sem internet ou falha do serviço): o
+                // motivo e uma nova tentativa, no lugar da condição atual.
+                Item {
+                    anchors.fill: parent
+                    visible: root.unavailable
+
+                    Text {
+                        id: offlineGlyph
+                        anchors.left: parent.left
+                        anchors.leftMargin: 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        font.family: Theme.font_nerd
+                        font.pixelSize: 58
+                        color: Theme.overlay1
+                        text: "\udb80\udd64"
+                    }
+
+                    Column {
+                        anchors.left: offlineGlyph.right
+                        anchors.leftMargin: 16
+                        anchors.right: retryButton.left
+                        anchors.rightMargin: 12
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 4
+
+                        Text {
+                            width: parent.width
+                            elide: Text.ElideRight
+                            font.family: Theme.font_display
+                            font.pixelSize: 18
+                            color: Theme.text
+                            text: "Não foi possível obter o clima"
+                        }
+
+                        Text {
+                            width: parent.width
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 2
+                            elide: Text.ElideRight
+                            font.family: Theme.font_ui
+                            font.pixelSize: 12
+                            color: Theme.subtext0
+                            text: Weather.offline
+                                ? "Sem conexão com a internet. O clima volta sozinho quando a conexão voltar."
+                                : Weather.lastError
+                        }
+                    }
+
+                    Rectangle {
+                        id: retryButton
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: !Weather.offline
+                        width: retryRow.implicitWidth + 28
+                        height: 34
+                        radius: Theme.radius_s
+                        color: retryArea.pressed ? Theme.surface1
+                            : retryArea.containsMouse ? Theme.surface0 : Theme.alpha(Theme.surface0, 0)
+                        border.width: 1
+                        border.color: Theme.outline
+                        opacity: Weather.refreshing ? 0.6 : 1
+
+                        Behavior on color { ColorAnimation { duration: Config.ui_color_ms } }
+
+                        Row {
+                            id: retryRow
+                            anchors.centerIn: parent
+                            spacing: 8
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                font.family: Theme.font_awesome
+                                font.weight: Font.Black
+                                font.pixelSize: 11
+                                color: Theme.subtext0
+                                text: "\uf2f9"
+
+                                RotationAnimation on rotation {
+                                    running: Weather.refreshing
+                                    loops: Animation.Infinite
+                                    from: 0
+                                    to: 360
+                                    duration: 900
+                                    onRunningChanged: if (!running) parent.rotation = 0
+                                }
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                font.family: Theme.font_ui
+                                font.pixelSize: 12
+                                color: Theme.text
+                                text: Weather.refreshing ? "Tentando…" : "Tentar de novo"
+                            }
+                        }
+
+                        MouseArea {
+                            id: retryArea
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            enabled: !Weather.refreshing
+                            onClicked: Weather.manualRefresh()
+                        }
                     }
                 }
 
@@ -412,65 +524,72 @@ Item {
                     return hourlyColumns.x + columnWidth * (index + 0.5)
                 }
 
-                Canvas {
+                // Curva suave passando pelos pontos (Catmull-Rom), como caminho
+                // SVG. Declarativa: acompanha horas, tamanho e tema sozinha, sem
+                // depender de repintar um Canvas (que às vezes ficava em branco
+                // quando a página carregava escondida).
+                readonly property var points: hours.length < 2 || hourlyColumns.width <= 0 ? []
+                    : hours.map((hour, index) => ({ x: pointX(index), y: pointY(hour.temp) }))
+                readonly property string curvePath: {
+                    const points = hourlyCard.points
+                    if (points.length < 2)
+                        return ""
+                    const f = value => value.toFixed(2)
+                    let path = `M ${f(points[0].x)} ${f(points[0].y)}`
+                    for (let i = 0; i < points.length - 1; ++i) {
+                        const p0 = points[Math.max(0, i - 1)]
+                        const p1 = points[i]
+                        const p2 = points[i + 1]
+                        const p3 = points[Math.min(points.length - 1, i + 2)]
+                        path += ` C ${f(p1.x + (p2.x - p0.x) / 6)} ${f(p1.y + (p2.y - p0.y) / 6)}`
+                            + ` ${f(p2.x - (p3.x - p1.x) / 6)} ${f(p2.y - (p3.y - p1.y) / 6)}`
+                            + ` ${f(p2.x)} ${f(p2.y)}`
+                    }
+                    return path
+                }
+                readonly property real fillBottom: curveBottom + 18
+
+                Shape {
                     id: curve
                     anchors.fill: parent
-                    renderStrategy: Canvas.Cooperative
+                    visible: hourlyCard.curvePath !== ""
+                    preferredRendererType: Shape.CurveRenderer
 
-                    readonly property var hours: hourlyCard.hours
-                    readonly property color lineColor: Theme.yellow
-                    readonly property color fillColor: Theme.alpha(Theme.yellow, 0.16)
-
-                    onHoursChanged: requestPaint()
-                    onLineColorChanged: requestPaint()
-                    onWidthChanged: requestPaint()
-
-                    onPaint: {
-                        const ctx = getContext("2d")
-                        ctx.reset()
-                        const hours = hourlyCard.hours
-                        if (hours.length < 2)
-                            return
-
-                        const points = hours.map((hour, index) => ({
-                            x: hourlyCard.pointX(index),
-                            y: hourlyCard.pointY(hour.temp)
-                        }))
-
-                        // Curva suave passando pelos pontos (Catmull-Rom).
-                        const trace = () => {
-                            ctx.moveTo(points[0].x, points[0].y)
-                            for (let i = 0; i < points.length - 1; ++i) {
-                                const p0 = points[Math.max(0, i - 1)]
-                                const p1 = points[i]
-                                const p2 = points[i + 1]
-                                const p3 = points[Math.min(points.length - 1, i + 2)]
-                                ctx.bezierCurveTo(
-                                    p1.x + (p2.x - p0.x) / 6, p1.y + (p2.y - p0.y) / 6,
-                                    p2.x - (p3.x - p1.x) / 6, p2.y - (p3.y - p1.y) / 6,
-                                    p2.x, p2.y)
-                            }
+                    // Área sob a curva, sumindo para baixo.
+                    ShapePath {
+                        strokeColor: "transparent"
+                        fillGradient: LinearGradient {
+                            x1: 0; y1: hourlyCard.curveTop
+                            x2: 0; y2: hourlyCard.fillBottom
+                            GradientStop { position: 0; color: Theme.alpha(Theme.yellow, 0.16) }
+                            GradientStop { position: 1; color: Theme.alpha(Theme.yellow, 0) }
                         }
 
-                        const bottom = hourlyCard.curveBottom + 18
-                        const fill = ctx.createLinearGradient(0, hourlyCard.curveTop, 0, bottom)
-                        fill.addColorStop(0, fillColor)
-                        fill.addColorStop(1, Theme.alpha(lineColor, 0))
-                        ctx.beginPath()
-                        trace()
-                        ctx.lineTo(points[points.length - 1].x, bottom)
-                        ctx.lineTo(points[0].x, bottom)
-                        ctx.closePath()
-                        ctx.fillStyle = fill
-                        ctx.fill()
-
-                        ctx.beginPath()
-                        trace()
-                        ctx.lineWidth = 2
-                        ctx.lineCap = "round"
-                        ctx.strokeStyle = lineColor
-                        ctx.stroke()
+                        PathSvg {
+                            path: hourlyCard.curvePath === "" ? "" : hourlyCard.curvePath
+                                + ` L ${hourlyCard.points[hourlyCard.points.length - 1].x.toFixed(2)} ${hourlyCard.fillBottom}`
+                                + ` L ${hourlyCard.points[0].x.toFixed(2)} ${hourlyCard.fillBottom} Z`
+                        }
                     }
+
+                    ShapePath {
+                        strokeColor: Theme.yellow
+                        strokeWidth: 2
+                        fillColor: "transparent"
+                        capStyle: ShapePath.RoundCap
+                        joinStyle: ShapePath.RoundJoin
+
+                        PathSvg { path: hourlyCard.curvePath }
+                    }
+                }
+
+                Text {
+                    anchors.centerIn: parent
+                    visible: hourlyCard.hours.length === 0
+                    font.family: Theme.font_ui
+                    font.pixelSize: 12
+                    color: Theme.overlay1
+                    text: root.unavailable ? "Previsão por hora indisponível" : "Carregando…"
                 }
 
                 Item {
@@ -567,6 +686,15 @@ Item {
                 width: parent.width
                 height: Math.max(16 + Math.max(1, Weather.forecast.length) * 30,
                     content.height - header.height - hero.height - hourlyCard.height - root.cardGap * 3)
+
+                Text {
+                    anchors.centerIn: parent
+                    visible: Weather.forecast.length === 0
+                    font.family: Theme.font_ui
+                    font.pixelSize: 12
+                    color: Theme.overlay1
+                    text: root.unavailable ? "Previsão da semana indisponível" : "Carregando…"
+                }
 
                 Column {
                     id: daysColumn
@@ -970,7 +1098,7 @@ Item {
                     text: ""
 
                     Behavior on rotation {
-                        RotationAnimation { duration: 600; direction: RotationAnimation.Shortest; easing.type: Easing.OutCubic }
+                        RotationAnimation { duration: Config.ms(600); direction: RotationAnimation.Shortest; easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve }
                     }
                 }
             }
@@ -1070,7 +1198,7 @@ Item {
                             color: Theme.sapphire
 
                             Behavior on width {
-                                NumberAnimation { duration: 500; easing.type: Easing.OutCubic }
+                                NumberAnimation { duration: Config.ms(500); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve }
                             }
                         }
                     }

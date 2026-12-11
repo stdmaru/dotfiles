@@ -16,6 +16,9 @@ Rectangle {
   readonly property bool isPrimary: Screens.isPrimary(parentWindow.screen)
 
   property bool systemTrayCollapsed: false
+  // Lado dos botões quadrados do menu do sistema (rede, Bluetooth, som,
+  // energia) e da seta da bandeja: compactos, centrados na altura da barra.
+  readonly property int menuButtonSize: 28
   property real systemTrayProgress: systemTrayCollapsed ? 0 : 1
   readonly property real barBottom: Config.bar_bottom
   // Botões que abrem a bandeja em cada página (clima e recursos apenas no principal).
@@ -64,8 +67,8 @@ Rectangle {
     NumberAnimation {
       // Width is clipped during this transition; avoid the spatial curve's
       // overshoot so the tray never stretches past its final size and snaps back.
-      duration: 360
-      easing.type: Easing.OutCubic
+      duration: Config.ms(360)
+      easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve
     }
   }
 
@@ -78,6 +81,7 @@ Rectangle {
       barBottom: root.barBottom
       toggleButtons: rightControlsLoader.item
         ? [rightControlsLoader.item.networkButton,
+           rightControlsLoader.item.bluetoothButton,
            rightControlsLoader.item.soundButton,
            rightControlsLoader.item.powerButton]
         : []
@@ -156,7 +160,11 @@ Rectangle {
 
             sourceComponent: Button {
               visible: (Hyprland.focusedWorkspace?.toplevels?.values.length ?? 0) > 0
-              iconSource: Utils.getAppIcon(Hyprland.activeToplevel?.wayland?.appId ?? "", "application-x-executable")
+              iconSource: {
+                const game = Steam.enabled ? Steam.gameForToplevel(Hyprland.activeToplevel) : null
+                return game?.icon || game?.header
+                    || Utils.getAppIcon(Hyprland.activeToplevel?.wayland?.appId ?? "", "application-x-executable")
+              }
               height: mainRect.height - 6
               text: Hyprland.activeToplevel?.title ? (Hyprland.activeToplevel.title.length > 60 ?
                     Hyprland.activeToplevel.title.substring(0, 60) + "…" :
@@ -232,14 +240,16 @@ Rectangle {
                   font.family: Theme.font_nerd
                   font.pixelSize: 28
                   color: btn.active ? Theme.textStrong : Theme.barText
-                  text: "\ue347"
+                  // Falhou (sem internet ou erro do serviço): nuvem desligada.
+                  text: Weather.failed ? "\udb80\udd64" : "\ue347"
                 }
 
                 Label {
                   font.family: Theme.font_display
                   font.pixelSize: btn.fontSize
                   color: btn.active ? Theme.textStrong : Theme.barText
-                  text: (Weather.hasData) ? `${Weather.tempCurrent}${Config.temperature_metric}` : "\uf141"
+                  text: Weather.hasData ? `${Weather.tempCurrent}${Config.temperature_metric}`
+                    : Weather.failed ? "--" : "\uf141"
                 }
               }
             }
@@ -285,7 +295,7 @@ Rectangle {
             }
             tooltip: Config.secondary_widgets ? "Ocultar widgets" : "Mostrar widgets"
             tooltipScreen: root.parentWindow.screen
-            onClicked: Preferences.behavior.secondaryWidgets = !Preferences.behavior.secondaryWidgets
+            onClicked: Preferences.widgets.enabled = !Preferences.widgets.enabled
           }
         }
 
@@ -305,6 +315,7 @@ Rectangle {
 
             readonly property alias resourcesButton: systemResources.button
             readonly property alias networkButton: networkButton
+            readonly property alias bluetoothButton: bluetoothButton
             readonly property alias soundButton: soundButton
             readonly property alias powerButton: powerButton
 
@@ -330,78 +341,144 @@ Rectangle {
             }
 
             // Collapse the application icons in the system tray.
-            Button {
-              height: mainRect.height - 6
-              contentItem: Label {
-                font.family: Theme.font_nerd
-                font.pixelSize: 18
-                color: Theme.textStrong
-                text: root.systemTrayCollapsed ? "\uf053" : "\uf054"
-              }
+            MenuButton {
+              anchors.verticalCenter: parent.verticalCenter
+              size: root.menuButtonSize
+              glyph: root.systemTrayCollapsed ? "\udb80\udd41" : "\udb80\udd42"
+              glyphColor: Theme.subtext0
               tooltip: root.systemTrayCollapsed ? "Expandir ícones da bandeja" : "Recolher ícones da bandeja"
               onClicked: root.systemTrayCollapsed = !root.systemTrayCollapsed
             }
 
-            // Network button
-            Button {
-              id: networkButton
-              height: mainRect.height - 6
-              contentItem: Label {
-                font.family: Theme.font_awesome
-                font.pixelSize: 16
-                color: Network.online ? Theme.textStrong : Theme.overlay1
-                text: Network.connectionKind === "Wi-Fi" ? "\uf1eb" : "\uf6ff"
+            // Botões do menu do sistema, no estilo dos demais botões da barra;
+            // o destaque desliza até o botão da página aberta.
+            Rectangle {
+              id: menuButtons
+              readonly property string openPage: systemMenuLoader.item?.isOpen
+                ? systemMenuLoader.item.menuType : ""
+              readonly property Item openButton: openPage === "network" ? networkButton
+                : openPage === "bluetooth" ? bluetoothButton
+                : openPage === "sound" ? soundButton
+                : openPage === "power" ? powerButton : null
 
-                // Ponto no canto quando a rede está conectada mas sem
-                // internet (vermelho) ou pedindo login (amarelo).
-                Rectangle {
-                  readonly property bool problem: Network.online && Network.connectivity !== "full"
-                    && Network.connectivity !== "unknown"
-                  visible: problem
-                  anchors.right: parent.right
-                  anchors.rightMargin: -2
-                  anchors.bottom: parent.bottom
-                  anchors.bottomMargin: 2
-                  width: 7
-                  height: 7
-                  radius: 3.5
-                  color: Network.connectivity === "portal" ? Theme.yellow : Theme.red
-                  border.width: 1.5
-                  border.color: Theme.crust
+              anchors.verticalCenter: parent.verticalCenter
+              width: menuButtonRow.implicitWidth
+              height: root.menuButtonSize
+              color: "transparent"
+
+              // Ao abrir o menu o destaque surge já no botão; só desliza ao
+              // trocar de página com o menu aberto.
+              onOpenButtonChanged: {
+                if (!openButton)
+                  return
+                highlight.slide = highlight.opacity > 0.5
+                highlight.x = menuButtonRow.x + openButton.x
+                highlight.slide = true
+              }
+
+              Rectangle {
+                id: highlight
+                property bool slide: true
+                width: root.menuButtonSize
+                height: root.menuButtonSize
+                radius: Config.bar_button_radius
+                color: Theme.surface1
+                opacity: menuButtons.openButton ? 1 : 0
+                scale: menuButtons.openButton ? 1 : 0.85
+                Behavior on x {
+                  enabled: highlight.slide
+                  NumberAnimation { duration: Config.ms(300); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve }
+                }
+                Behavior on opacity { NumberAnimation { duration: Config.ms(180); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve  } }
+                Behavior on scale { NumberAnimation { duration: Config.ms(220); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve } }
+              }
+
+              Row {
+                id: menuButtonRow
+                spacing: 2
+
+                // Network button
+                MenuButton {
+                  id: networkButton
+                  size: root.menuButtonSize
+                  selected: menuButtons.openButton === networkButton
+                  glyph: !Network.online ? "\udb80\ude02"
+                    : Network.connectionKind === "Wi-Fi" ? "\udb81\udda9" : "\udb80\ude00"
+                  glyphColor: Network.online ? Theme.textStrong : Theme.overlay1
+                  tooltip: !Network.online ? "Rede (desconectado)"
+                    : `Rede (${Network.activeConnection} · ${Network.connectivityLabel.toLowerCase()})`
+                  onClicked: systemMenuLoader.item?.toggle("network")
+
+                  // Ponto no canto quando a rede está conectada mas sem
+                  // internet (vermelho) ou pedindo login (amarelo).
+                  Rectangle {
+                    readonly property bool problem: Network.online && Network.connectivity !== "full"
+                      && Network.connectivity !== "unknown"
+                    visible: problem
+                    x: parent.width - width - 3
+                    y: parent.height - height - 4
+                    width: 7
+                    height: 7
+                    radius: 3.5
+                    color: Network.connectivity === "portal" ? Theme.yellow : Theme.red
+                    border.width: 1.5
+                    border.color: Theme.crust
+                  }
+                }
+
+                // Bluetooth button
+                MenuButton {
+                  id: bluetoothButton
+                  size: root.menuButtonSize
+                  selected: menuButtons.openButton === bluetoothButton
+                  glyph: !BluetoothManager.enabled ? "\udb80\udcb2"
+                    : BluetoothManager.connected.length > 0 ? "\udb80\udcb1" : "\udb80\udcaf"
+                  glyphColor: BluetoothManager.enabled ? Theme.textStrong : Theme.overlay1
+                  tooltip: !BluetoothManager.available ? "Bluetooth (sem adaptador)"
+                    : !BluetoothManager.enabled ? "Bluetooth (desligado)"
+                    : BluetoothManager.connected.length > 0
+                      ? `Bluetooth (${BluetoothManager.connected.map(d => BluetoothManager.nameOf(d)).join(", ")})`
+                      : "Bluetooth (ligado)"
+                  onClicked: systemMenuLoader.item?.toggle("bluetooth")
+                }
+
+                // Sound button
+                MenuButton {
+                  id: soundButton
+                  size: root.menuButtonSize
+                  selected: menuButtons.openButton === soundButton
+                  glyph: Audio.muted || Audio.volume <= 0 ? "\udb81\udd81"
+                    : Audio.volume < 0.34 ? "\udb81\udd7f"
+                    : Audio.volume < 0.67 ? "\udb81\udd80" : "\udb81\udd7e"
+                  tooltip: Audio.muted ? "Som (silenciado)" : `Som (${Math.round(Audio.volume * 100)}%)`
+                  onClicked: systemMenuLoader.item?.toggle("sound")
+
+                  // Rolar sobre o ícone ajusta o volume: 5% por passo da roda;
+                  // touchpads acumulam o deslocamento até completar um passo.
+                  WheelHandler {
+                    property real pending: 0
+                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                    onWheel: event => {
+                      pending += event.angleDelta.y
+                      const steps = Math.trunc(pending / 120)
+                      if (steps === 0)
+                        return
+                      pending -= steps * 120
+                      Audio.setVolume(Math.round((Audio.volume + steps * 0.05) * 20) / 20)
+                    }
+                  }
+                }
+
+                // Turn off button
+                MenuButton {
+                  id: powerButton
+                  size: root.menuButtonSize
+                  selected: menuButtons.openButton === powerButton
+                  glyph: "\udb81\udc25"
+                  tooltip: "Energia e sessão"
+                  onClicked: systemMenuLoader.item?.toggle("power")
                 }
               }
-              tooltip: !Network.online ? "Rede (desconectado)"
-                : `Rede (${Network.activeConnection} · ${Network.connectivityLabel.toLowerCase()})`
-              onClicked: systemMenuLoader.item?.toggle("network")
-            }
-
-            // Sound button
-            Button {
-              id: soundButton
-              height: mainRect.height - 6
-              contentItem: Label {
-                font.family: Theme.font_awesome
-                font.pixelSize: 16
-                color: Theme.textStrong
-                text: Audio.muted || Audio.volume <= 0 ? "\uf6a9"
-                  : Audio.volume < 0.5 ? "\uf027" : "\uf028"
-              }
-              tooltip: Audio.muted ? "Som (silenciado)" : `Som (${Math.round(Audio.volume * 100)}%)`
-              onClicked: systemMenuLoader.item?.toggle("sound")
-            }
-
-            // Turn off button
-            Button {
-              id: powerButton
-              height: mainRect.height - 6
-              contentItem: Label {
-                font.family: Theme.font_awesome
-                font.pixelSize: 16
-                color: Theme.textStrong
-                text: "\uf011"
-              }
-              tooltip: "Energia e sessão"
-              onClicked: systemMenuLoader.item?.toggle("power")
             }
           }
         }

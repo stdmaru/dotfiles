@@ -111,7 +111,7 @@ Singleton {
         from: 0
         to: 1
         duration: root.transitionMs
-        easing.type: Easing.InOutCubic
+        easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve
     }
 
     // Superfícies, da mais escura para a mais clara (no tema escuro)

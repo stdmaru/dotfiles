@@ -64,8 +64,8 @@ PanelWindow {
     scale: win.active ? 1 : 0.96
     transformOrigin: Item.TopLeft
 
-    Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
-    Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+    Behavior on opacity { NumberAnimation { duration: Config.ms(120); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve } }
+    Behavior on scale { NumberAnimation { duration: Config.ms(140); easing.type: Easing.BezierSpline; easing.bezierCurve: Config.motion_standard_curve } }
 
     // O menu em si absorve os cliques para não fechar por "clique fora".
     MouseArea {
@@ -114,7 +114,7 @@ PanelWindow {
                 : itemArea.pressed ? Theme.surface1
                 : itemArea.containsMouse ? Theme.surface0 : Theme.alpha(Theme.surface0, 0)
 
-              Behavior on color { ColorAnimation { duration: 100 } }
+              Behavior on color { ColorAnimation { duration: Config.ms(100) } }
 
               Row {
                 id: row
