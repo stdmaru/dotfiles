@@ -1,0 +1,16 @@
+# Avisa, depois de atualizar o gamescope, que as peças compiladas por nós
+# precisam acompanhar (gamescope com patch GBM e camada WSI de 32 bits).
+# Só imprime o aviso: compilar como root dentro do pacman não é uma boa ideia.
+#
+# Instalar:
+#   sudo install -Dm644 gamescope-lembrete.hook /etc/pacman.d/hooks/gamescope-lembrete.hook
+
+[Trigger]
+Operation = Upgrade
+Type = Package
+Target = gamescope
+
+[Action]
+Description = gamescope atualizado: rode ~/dotfiles/steam/atualizar-gamescope.sh
+When = PostTransaction
+Exec = /usr/bin/true

@@ -27,6 +27,11 @@ meson setup build --buildtype=release --prefix="$prefix" \
     -Dforce_fallback_for=stb,libliftoff,wlroots,vkroots,libdisplay-info \
     -Dpipewire=enabled -Denable_openvr_support=false -Denable_tests=false
 ninja -C build
+# Instala ao lado e troca no fim: se algo falhar, a versão anterior fica.
+rm -rf "$prefix.new"
+meson install -C build --destdir "$src/root"
+mv "$src/root$prefix" "$prefix.new"
 rm -rf "$prefix"
-meson install -C build
+mv "$prefix.new" "$prefix"
+echo "$ver" >"$prefix/VERSION"
 echo "instalado: $prefix/bin/gamescope ($ver + patch GBM)"

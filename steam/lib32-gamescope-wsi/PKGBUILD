@@ -5,19 +5,20 @@
 # limite de FPS e outros controles do gamescope não chegam neles.
 #
 # Fica na MESMA versão do gamescope instalado: a camada conversa com ele por um
-# protocolo próprio. Quando o gamescope atualizar, troque pkgver e recompile:
-#   cd ~/dotfiles/steam/lib32-gamescope-wsi && makepkg -sri
+# protocolo próprio. Quando o gamescope atualizar: ~/dotfiles/steam/atualizar-gamescope.sh
+# (troca pkgver e recompila). A dependência não fixa a versão do gamescope: se
+# fixasse, o pacman -Syu recusaria atualizar o gamescope.
 #
 # Baseado no PKGBUILD oficial do gamescope (Arch) e no lib32-gamescope-git (AUR).
 
 pkgname=lib32-gamescope-wsi
 pkgver=3.17.1
-pkgrel=1
+pkgrel=2
 pkgdesc='Camada Vulkan WSI do gamescope (32 bits)'
 arch=(x86_64)
 url=https://github.com/ValveSoftware/gamescope
 license=(BSD-2-Clause)
-depends=(lib32-wayland lib32-libx11 lib32-libxcb lib32-vulkan-icd-loader "gamescope=${pkgver}")
+depends=(lib32-wayland lib32-libx11 lib32-libxcb lib32-vulkan-icd-loader gamescope)
 makedepends=(git meson ninja cmake glslang vulkan-headers wayland-protocols glm)
 provides=(lib32-gamescope)
 conflicts=(lib32-gamescope lib32-gamescope-git)

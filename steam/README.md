@@ -33,6 +33,22 @@ Pontos importantes do `steam.sh`:
 - `LD_PRELOAD` com o `steam-tfp-shim` (bloco gerado por `tfp-shim/install.sh`).
 - Backups: `steam.sh.bak-tfp-shim`, `steam.sh.bak-xwaylands`, `steam.sh.bak-gbm`.
 
+## Quando o gamescope atualizar
+
+Duas peças são compiladas por nós e precisam acompanhar a versão do gamescope
+do Arch: o gamescope com patch GBM e a camada WSI de 32 bits. Depois do
+`pacman -Syu`:
+
+```
+~/dotfiles/steam/atualizar-gamescope.sh        # recompila o que estiver atrasado
+~/dotfiles/steam/atualizar-gamescope.sh --forcar
+```
+
+Pede a senha do sudo para instalar a camada de 32 bits. Se o patch GBM não
+aplicar na versão nova, o script avisa e mantém a versão anterior instalada.
+O hook `pacman/gamescope-lembrete.hook` mostra um aviso no pacman quando o
+gamescope é atualizado (instalação no próprio arquivo).
+
 ## Pastas
 
 ### `tfp-shim/` — menus da Steam transparentes na NVIDIA
@@ -88,8 +104,8 @@ esses buffers por GBM (como Hyprland/KWin) e sempre compõe (sem mandar buffers
 de clientes direto para a tela).
 
 - `./build.sh [versão]` clona a versão do gamescope instalado, aplica o patch e
-  instala em `~/.local/opt/gamescope-gbm/`. **Rodar de novo quando o pacman
-  atualizar o gamescope** (se o patch não aplicar, ele para com erro).
+  instala em `~/.local/opt/gamescope-gbm/` (grava a versão em `VERSION`). Quem
+  chama é o `atualizar-gamescope.sh`. Se falhar, a instalação anterior fica.
 - O `steam.sh` usa esse binário só no modo DRM, se existir.
 
 O que **não** resolveu (não repetir): esconder formatos 10 bits ou
@@ -115,8 +131,10 @@ voltar a `0` (auto).
 ### `lib32-gamescope-wsi/` — camada WSI de 32 bits
 
 O pacote do Arch só traz a camada Vulkan do gamescope de 64 bits; sem a de 32,
-o limite de FPS e outros controles não chegam em jogos 32 bits. PKGBUILD preso
-à versão do gamescope: trocar `pkgver` e `makepkg -sri` a cada atualização.
+o limite de FPS e outros controles não chegam em jogos 32 bits. O `pkgver`
+segue a versão do gamescope (o `atualizar-gamescope.sh` troca e recompila). A
+dependência não fixa a versão: com `gamescope=<versão>` o `pacman -Syu`
+recusava atualizar o gamescope.
 
 ### `discord-presence/` — Rich Presence de jogos no gamescope
 
