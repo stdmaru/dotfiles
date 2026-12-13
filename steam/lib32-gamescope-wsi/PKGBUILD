@@ -1,0 +1,66 @@
+# Camada Vulkan do gamescope (VkLayer_FROG_gamescope_wsi) em 32 bits.
+#
+# O pacote gamescope do Arch só traz a camada de 64 bits. Sem a de 32 bits,
+# jogos de 32 bits (ex.: D3D9 antigos via DXVK) não carregam a camada, e o
+# limite de FPS e outros controles do gamescope não chegam neles.
+#
+# Fica na MESMA versão do gamescope instalado: a camada conversa com ele por um
+# protocolo próprio. Quando o gamescope atualizar, troque pkgver e recompile:
+#   cd ~/dotfiles/steam/lib32-gamescope-wsi && makepkg -sri
+#
+# Baseado no PKGBUILD oficial do gamescope (Arch) e no lib32-gamescope-git (AUR).
+
+pkgname=lib32-gamescope-wsi
+pkgver=3.17.1
+pkgrel=1
+pkgdesc='Camada Vulkan WSI do gamescope (32 bits)'
+arch=(x86_64)
+url=https://github.com/ValveSoftware/gamescope
+license=(BSD-2-Clause)
+depends=(lib32-wayland lib32-libx11 lib32-libxcb lib32-vulkan-icd-loader "gamescope=${pkgver}")
+makedepends=(git meson ninja cmake glslang vulkan-headers wayland-protocols glm)
+provides=(lib32-gamescope)
+conflicts=(lib32-gamescope lib32-gamescope-git)
+source=(
+  git+https://github.com/ValveSoftware/gamescope.git#tag=${pkgver}
+  git+https://gitlab.freedesktop.org/emersion/libdisplay-info.git
+  git+https://gitlab.freedesktop.org/emersion/libliftoff.git
+  git+https://github.com/ValveSoftware/openvr.git
+  git+https://github.com/Joshua-Ashton/reshade.git
+  git+https://github.com/KhronosGroup/SPIRV-Headers.git
+  git+https://github.com/Joshua-Ashton/vkroots.git
+  git+https://gitlab.freedesktop.org/wlroots/wlroots.git
+)
+b2sums=(SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP)
+
+prepare() {
+  cd gamescope
+  meson subprojects download
+  for submodule in src/reshade subprojects/{libdisplay-info,libliftoff,openvr,vkroots,wlroots} thirdparty/SPIRV-Headers; do
+    git submodule init ${submodule}
+    git config submodule.${submodule}.url ../${submodule##*/}
+  done
+  git -c protocol.file.allow=always submodule update
+}
+
+build() {
+  export CC='gcc -m32'
+  export CXX='g++ -m32'
+  export PKG_CONFIG=i686-pc-linux-gnu-pkg-config
+  arch-meson gamescope build \
+    --libdir=/usr/lib32 \
+    -Denable_gamescope=false \
+    -Denable_gamescope_wsi_layer=true \
+    -Denable_openvr_support=false \
+    -Dpipewire=disabled \
+    -Dforce_fallback_for=glm,stb,libdisplay-info,libliftoff,vkroots,wlroots
+  meson compile -C build
+}
+
+package() {
+  DESTDIR="${pkgdir}" meson install -C build --skip-subprojects
+  # Só a camada: o resto já vem no pacote gamescope.
+  rm -rf "${pkgdir}"/usr/{bin,include,share/gamescope} \
+    "${pkgdir}"/usr/lib32/{pkgconfig,libwlroots*}
+  install -Dm 644 gamescope/LICENSE -t "${pkgdir}"/usr/share/licenses/${pkgname}/
+}

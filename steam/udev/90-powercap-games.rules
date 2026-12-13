@@ -1,0 +1,9 @@
+# Consumo da CPU (RAPL) legível pelo grupo "games", para o MangoHud/mangoapp
+# mostrar os watts da CPU. O kernel deixa energy_uj só para o root desde o
+# ataque PLATYPUS (CVE-2020-8694, canal lateral pelo consumo); por isso a
+# leitura fica restrita a um grupo, e não aberta para todos.
+#
+# Instalar:
+#   sudo install -Dm644 90-powercap-games.rules /etc/udev/rules.d/90-powercap-games.rules
+#   sudo udevadm trigger --subsystem-match=powercap --action=add
+SUBSYSTEM=="powercap", ACTION=="add", TEST=="energy_uj", RUN+="/usr/bin/chgrp games /sys%p/energy_uj", RUN+="/usr/bin/chmod 0440 /sys%p/energy_uj"
