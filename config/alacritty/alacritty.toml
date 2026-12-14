@@ -5,7 +5,7 @@ import = ["~/.config/alacritty/theme.toml"]
 live_config_reload = true
 
 [window]
-opacity = 0.90
+opacity = 0.8
 padding = { x = 4, y = 4 }
 blur = true
 
