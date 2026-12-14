@@ -143,6 +143,7 @@ Singleton {
     readonly property color mauve: mix("mauve")
     readonly property color red: mix("red")
     readonly property color yellow: mix("yellow")
+    readonly property color peach: mix("peach")
     readonly property color green: mix("green")
 
     // Véus atrás do lançador e dos diálogos

@@ -63,6 +63,7 @@ Singleton {
                 mauve: "#cba6f7",
                 red: "#f38ba8",
                 yellow: "#f9e2af",
+                peach: "#fab387",
                 green: "#a6e3a1",
 
                 scrim: "#72090a12",
@@ -100,6 +101,7 @@ Singleton {
                 mauve: "#8839ef",
                 red: "#d20f39",
                 yellow: "#df8e1d",
+                peach: "#fe640b",
                 green: "#40a02b",
 
                 scrim: "#404c4f69",
@@ -138,6 +140,7 @@ Singleton {
                 mauve: "#eab4cb",
                 red: "#ffb4ab",
                 yellow: "#e8c48b",
+                peach: "#f4b68a",
                 green: "#a8d5a2",
 
                 scrim: "#80000000",
@@ -177,6 +180,7 @@ Singleton {
                 mauve: "#7a6a3a",
                 red: "#ba1a1a",
                 yellow: "#8b6b1f",
+                peach: "#a5520f",
                 green: "#4f6f3e",
 
                 scrim: "#40231918",

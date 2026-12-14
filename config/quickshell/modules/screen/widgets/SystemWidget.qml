@@ -109,8 +109,9 @@ Rectangle {
         memUsed: System.memUsed * 1024
         memTotal: System.memTotal * 1024
         temperature: System.cpuTemp
-        // Ryzen 7 5800X: o boost esquenta até perto do Tjmax de 90°.
-        limits: [60, 75, 88]
+        // Ryzen 7 5800X: 90° é o Tjmax da AMD, onde o boost passa a cortar
+        // clock para segurar a temperatura; quente nos últimos graus antes.
+        limits: [60, 75, 85, 90]
       }
 
       ResourceTile {
@@ -125,8 +126,10 @@ Rectangle {
         memUsed: System.vramUsed * 1048576
         memTotal: System.vramTotal * 1048576
         temperature: System.gpuTemp
-        // RTX 3060: o GPU Boost passa a cortar o clock em 83°.
-        limits: [55, 70, 83]
+        // RTX 3060: em 83° (alvo do GPU Boost) a placa começa a tirar clock
+        // do boost para não esquentar mais, daí quente; o máximo de operação
+        // da NVIDIA é 93° e o corte forçado de clock por calor, 95°.
+        limits: [60, 72, 83, 93]
       }
     }
 
@@ -616,31 +619,36 @@ Rectangle {
     property real memUsed      // bytes
     property real memTotal     // bytes
     property real temperature
-    // Fim das faixas normal, moderada e elevada; a partir do último, crítica.
-    property var limits: [60, 75, 88]
+    // Fim das faixas normal, moderada, elevada e quente. Quente começa onde o
+    // chip passa a cortar clock por temperatura (ou logo antes); a partir do
+    // último limite, a temperatura máxima de operação do fabricante, crítica.
+    property var limits: [60, 75, 85, 90]
+    readonly property var states: ["normal", "moderada", "elevada", "quente", "crítica"]
 
-    // Verde até 10° antes do fim da faixa normal, amarelo pelas faixas
-    // moderada e elevada e vermelho só nos últimos graus antes da crítica.
+    // Uma cor por faixa: verde (normal), amarelo (moderada), laranja
+    // (elevada), laranja-avermelhado (quente) e vermelho (crítica). Nos
+    // últimos graus de cada faixa a cor já vai virando a da seguinte, para a
+    // troca não ser um salto.
     function temperatureColor(value: real): color {
       if (value <= 0)
         return Theme.overlay1
       const lerp = (a, b, t) => Qt.rgba(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, 1)
-      const greenEnd = limits[0] - 10
-      const yellowStart = limits[1] - 5
-      const redStart = limits[2] - 4
-      if (value <= greenEnd)
-        return Theme.green
-      if (value <= yellowStart)
-        return lerp(Theme.green, Theme.yellow, (value - greenEnd) / (yellowStart - greenEnd))
-      if (value <= redStart)
-        return Theme.yellow
-      if (value < limits[2])
-        return lerp(Theme.yellow, Theme.red, (value - redStart) / (limits[2] - redStart))
+      const fade = 3
+      const hot = lerp(Theme.peach, Theme.red, 0.6)
+      const bands = [Theme.green, Theme.yellow, Theme.peach, hot, Theme.red]
+      for (let i = 0; i < limits.length; i++) {
+        if (value < limits[i]) {
+          const t = (value - (limits[i] - fade)) / fade
+          return t <= 0 ? bands[i] : lerp(bands[i], bands[i + 1], t)
+        }
+      }
       return Theme.red
     }
     function temperatureState(value: real): string {
-      return value <= 0 ? "sem leitura" : value < limits[0] ? "normal"
-        : value < limits[1] ? "moderada" : value < limits[2] ? "elevada" : "crítica"
+      if (value <= 0)
+        return "sem leitura"
+      const band = limits.findIndex(limit => value < limit)
+      return states[band < 0 ? limits.length : band]
     }
     function usageColor(value: real, base: color): color {
       return value >= 0.92 ? Theme.red : value >= 0.8 ? Theme.yellow : base

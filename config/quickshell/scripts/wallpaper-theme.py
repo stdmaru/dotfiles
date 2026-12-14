@@ -186,7 +186,7 @@ def analyze(pixels):
 
 # ---- Paletas ----
 
-RED, YELLOW, GREEN = 22.0, 88.0, 145.0
+RED, PEACH, YELLOW, GREEN = 22.0, 55.0, 88.0, 145.0
 
 
 def build(info, dark):
@@ -214,6 +214,7 @@ def build(info, dark):
             "sapphire": accent(0.80, 0.11, t), "sky": accent(0.85, 0.09, s),
             "mauve": accent(0.79, 0.12, s),
             "red": accent(0.76, 0.14, RED), "yellow": accent(0.88, 0.11, YELLOW),
+            "peach": accent(0.82, 0.13, PEACH),
             "green": accent(0.84, 0.13, GREEN),
         }
         colors["scrim"] = oklch_hex(0.10, 0.02, p, 0x72)
@@ -230,6 +231,7 @@ def build(info, dark):
             "sapphire": accent(0.56, 0.12, t), "sky": accent(0.58, 0.12, s),
             "mauve": accent(0.50, 0.16, s),
             "red": accent(0.54, 0.19, RED), "yellow": accent(0.64, 0.14, YELLOW - 15),
+            "peach": accent(0.60, 0.17, PEACH - 5),
             "green": accent(0.56, 0.15, GREEN),
         }
         colors["scrim"] = oklch_hex(0.37, 0.045, p, 0x40)
