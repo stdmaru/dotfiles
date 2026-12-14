@@ -19,7 +19,10 @@ Ele roda em dois modos, escolhidos sozinhos:
 | modo | quando | detalhes |
 |---|---|---|
 | aninhado | dentro do Hyprland (`HYPRLAND_INSTANCE_SIGNATURE`) | janela do gamescope em tela cheia no monitor; `steam_gamescope_start/stop` do `hyprland.lua` (via `hyprctl eval`) ligam a TV e prendem a janela nela |
-| DRM | numa TTY, sem compositor | gamescope direto na tela; usa o gamescope com patch GBM (abaixo); saída copiada para `~/.cache/steam-gamescope-drm.log` |
+| DRM | numa TTY, sem compositor | gamescope direto na tela; saída copiada para `~/.cache/steam-gamescope-drm.log` |
+
+Nos dois modos usa o gamescope com os nossos patches (`gamescope-patches/`,
+abaixo), se estiver instalado; senão, o do sistema.
 
 Pontos importantes do `steam.sh`:
 
@@ -31,12 +34,13 @@ Pontos importantes do `steam.sh`:
 - `-steamdeck -steamos3 -gamepadui`: interface do SteamOS.
 - Steam via SLSsteam (`~/.local/share/SLSsteam/path/steam`).
 - `LD_PRELOAD` com o `steam-tfp-shim` (bloco gerado por `tfp-shim/install.sh`).
-- Backups: `steam.sh.bak-tfp-shim`, `steam.sh.bak-xwaylands`, `steam.sh.bak-gbm`.
+- Backups: `steam.sh.bak-tfp-shim`, `steam.sh.bak-xwaylands`, `steam.sh.bak-gbm`,
+  `steam.sh.bak-patches`.
 
 ## Quando o gamescope atualizar
 
 Duas peças são compiladas por nós e precisam acompanhar a versão do gamescope
-do Arch: o gamescope com patch GBM e a camada WSI de 32 bits. Depois do
+do Arch: o gamescope com os nossos patches e a camada WSI de 32 bits. Depois do
 `pacman -Syu`:
 
 ```
@@ -86,33 +90,70 @@ steamwebhelper) implementa a extensão.
   `XGetImage`. Cuidado: `timeout` antes do `env LD_PRELOAD=...` perde o
   preload (o shim limpa o LD_PRELOAD em quem não é alvo).
 
-### `gamescope-gbm/` — TV em 4K no modo DRM (NVIDIA)
+### `gamescope-patches/` — gamescope com correções nossas
+
+`patches/*.patch` (subpastas incluídas), aplicados em ordem pelo nome sobre a
+versão do gamescope instalada. O topo de cada patch diz o que corrige e onde
+está a correção upstream: quando ela entrar numa versão oficial, **apague o
+arquivo** e rode `atualizar-gamescope.sh`. Sem nenhum patch, o build remove a
+cópia e o `steam.sh` volta ao gamescope do sistema.
+
+- `./build.sh [versão]` clona a versão, aplica os patches e instala em
+  `~/.local/opt/gamescope-patched/` (grava `VERSION` e `PATCHES`, a lista com
+  sha256 de `patches-id.sh`). Se falhar, a instalação anterior fica.
+- `atualizar-gamescope.sh` recompila quando a versão do gamescope **ou** os
+  patches mudam.
+- O `steam.sh` usa esse binário nos dois modos (aninhado e DRM).
+
+#### `0001-nvidia-gbm-scanout.patch` — TV em 4K no modo DRM (NVIDIA)
 
 **Problema:** no modo DRM (TTY), em 4K a TV mostrava lixo, piscava e às vezes
 pedaços do desktop do Hyprland; em 1080p, normal. Aninhado no Hyprland, normal.
 
-**Causa:** bug da NVIDIA. O gamescope aloca pelo Vulkan os buffers que vão para
-a tela, e o driver não os deixa fisicamente contíguos; o motor de vídeo lê além
-do primeiro pedaço contíguo. Buffers de 1080p cabem num pedaço só.
-Fórum: https://forums.developer.nvidia.com/t/295314 (aberto desde 2024, sem
-correção no driver).
+**Causa:** o hardware da NVIDIA não exibe buffers que não sejam fisicamente
+contíguos, e o gamescope aloca pelo Vulkan (que não tem como pedir "memória de
+tela") os buffers que vão para a tela; o driver aceita mesmo assim e mostra
+lixo. Buffers de 1080p cabem num pedaço só. Fórum:
+https://forums.developer.nvidia.com/t/295314. Issue: ValveSoftware/gamescope#2309.
+
+**Situação upstream (2026-12):** os PRs com GBM (#2348, #2429) foram fechados;
+o mantenedor do gamescope quer que a NVIDIA corrija. A NVIDIA (comentário em
+#1593, 2026-08) prometeu um contorno no driver específico para o gamescope.
+**A cada driver novo**, testar o gamescope do sistema na TTY em 4K: se vier
+limpo, este patch pode sair.
 
 **Correção:** patch do antheas
 (https://github.com/antheas/gamescope/commit/fa6f7f2503c2e773acf818ad688ddd1db73df3a0),
-adaptado à 3.17.1 em `nvidia-gbm-scanout.patch`: na NVIDIA o gamescope aloca
-esses buffers por GBM (como Hyprland/KWin) e sempre compõe (sem mandar buffers
-de clientes direto para a tela).
-
-- `./build.sh [versão]` clona a versão do gamescope instalado, aplica o patch e
-  instala em `~/.local/opt/gamescope-gbm/` (grava a versão em `VERSION`). Quem
-  chama é o `atualizar-gamescope.sh`. Se falhar, a instalação anterior fica.
-- O `steam.sh` usa esse binário só no modo DRM, se existir.
+adaptado à 3.17.1: na NVIDIA o gamescope aloca esses buffers por GBM (como
+Hyprland/KWin) e sempre compõe (sem mandar buffers de clientes direto para a
+tela). Só age no backend DRM.
 
 O que **não** resolveu (não repetir): esconder formatos 10 bits ou
 modificadores específicos, forçar o sinal HDMI em 8 bits/RGB/YCbCr422,
 `composite_force`, desligar otimizações de plano/cursor/sync explícito/pipeline
 de cor, desligar os outros monitores. Também não era HDR, VRR nem banda HDMI
 (4K30 também falhava).
+
+#### `0002-xwayland-relative-motion.patch` — scroll perdido na Steam aninhada
+
+**Problema:** aninhado no Hyprland, o scroll da Steam (loja, biblioteca, Big
+Picture) "funcionava quando queria", pior com animações de hover. Medido:
+273 passos de scroll chegaram ao Xwayland, 173 à página.
+
+**Causa:** aninhado, o gamescope repassa o mouse por `wlserver_mousewarp()`,
+que manda só a posição, sem `relative_motion`. Aí o Xwayland manda movimento
+pelo `xwayland-pointer` e scroll pelo `xwayland-relative-pointer`; cada troca
+é um `SlaveSwitch` do XI2, e o Chromium/CEF descarta o primeiro passo de
+scroll depois dela. Wine/SDL leem o scroll como botões 4/5 e não perdem, mas
+o mesmo bug faz jogos que leem raw motion darem um tranco na câmera ao entrar
+em mouselook. Na TTY não acontece.
+
+**Upstream:** PRs #2134 e #2567 (abertos, mesma mudança). Quando um entrar,
+apagar o patch.
+
+**Diagnóstico** (se voltar): `DISPLAY=:1 stdbuf -oL xinput test-xi2 --root`
+mostra `DeviceChanged … SlaveSwitch` antes de cada passo de scroll quando o
+bug está presente.
 
 ### `gamescope-drm-filter/` — ferramenta de diagnóstico
 

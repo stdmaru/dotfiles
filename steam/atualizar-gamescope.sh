@@ -3,8 +3,9 @@
 # Rode depois de um pacman -Syu que atualizou o gamescope (o hook do pacman em
 # pacman/gamescope-lembrete.hook avisa quando isso acontece).
 #
-#   1. ~/.local/opt/gamescope-gbm: gamescope com o patch de scanout por GBM
-#      (TV em 4K no modo DRM, ver README.md). Compila com gamescope-gbm/build.sh.
+#   1. ~/.local/opt/gamescope-patched: gamescope com os patches de
+#      gamescope-patches/patches/ (ver README.md). Recompila quando a versão do
+#      gamescope ou o conjunto de patches muda. Sem patches, remove a cópia.
 #   2. lib32-gamescope-wsi: camada Vulkan de 32 bits; troca o pkgver do
 #      PKGBUILD e instala com makepkg (pede a senha do sudo).
 #
@@ -25,20 +26,26 @@ echo "gamescope instalado: $ver"
 
 falhas=0
 
-# --- 1. gamescope com patch GBM ----------------------------------------------
-gbm_ver="$(cat "$HOME/.local/opt/gamescope-gbm/VERSION" 2>/dev/null || echo nenhum)"
-if [ "$gbm_ver" = "$ver" ] && [ "$forcar" = 0 ]; then
-    echo "gamescope-gbm: já está em $ver"
+# --- 1. gamescope com os nossos patches --------------------------------------
+gp="$here/gamescope-patches"
+gp_prefix="$HOME/.local/opt/gamescope-patched"
+gp_ver="$(cat "$gp_prefix/VERSION" 2>/dev/null || echo nenhum)"
+gp_npatches="$(find "$gp/patches" -type f -name '*.patch' | wc -l)"
+if [ "$gp_npatches" = 0 ]; then
+    "$gp/build.sh" "$ver"
+elif [ "$gp_ver" = "$ver" ] && [ "$forcar" = 0 ] &&
+     [ "$("$gp/patches-id.sh")" = "$(cat "$gp_prefix/PATCHES" 2>/dev/null)" ]; then
+    echo "gamescope-patched: já está em $ver com os $gp_npatches patch(es) atuais"
 else
-    echo "gamescope-gbm: $gbm_ver -> $ver (compilando, leva alguns minutos)"
-    if "$here/gamescope-gbm/build.sh" "$ver"; then
-        echo "gamescope-gbm: ok"
+    echo "gamescope-patched: $gp_ver -> $ver, $gp_npatches patch(es) (compilando, leva alguns minutos)"
+    if "$gp/build.sh" "$ver"; then
+        echo "gamescope-patched: ok"
     else
         falhas=1
-        echo "gamescope-gbm: FALHOU. A versão anterior ($gbm_ver) continua instalada." >&2
-        echo "  Se o patch não aplicou, ele precisa ser adaptado à $ver" >&2
-        echo "  (gamescope-gbm/nvidia-gbm-scanout.patch). Enquanto isso, o modo DRM" >&2
-        echo "  em 4K usa o gamescope antigo, e o aninhado no Hyprland não muda." >&2
+        echo "gamescope-patched: FALHOU. A versão anterior ($gp_ver) continua instalada." >&2
+        echo "  Se um patch não aplicou, veja se a correção já entrou na $ver (o topo" >&2
+        echo "  de cada patch diz onde está upstream): se entrou, apague o arquivo;" >&2
+        echo "  se não, adapte-o (gamescope-patches/patches/)." >&2
     fi
 fi
 

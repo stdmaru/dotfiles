@@ -1,0 +1,45 @@
+wlserver: manda movimento relativo junto com o absoluto no mousewarp
+
+Aninhado (Hyprland), o gamescope repassa o mouse por wlserver_mousewarp(), que
+manda só wl_pointer.motion. O Xwayland só usa o dispositivo relativo para o
+movimento quando chega um relative_motion no mesmo frame; sem ele, movimento
+vai pelo xwayland-pointer e scroll pelo xwayland-relative-pointer, e cada
+troca vira um SlaveSwitch do XI2. Efeitos:
+  - Chromium/CEF (interface da Steam, Electron) descarta o primeiro passo de
+    scroll depois de cada troca: o scroll falha ao mexer o mouse.
+  - RawMotion sai do dispositivo absoluto com a posição como valor: jogos que
+    leem raw motion podem dar um tranco na câmera ao entrar em mouselook.
+No modo DRM (TTY) não acontece: lá o caminho é wlserver_mousemotion().
+
+Upstream (abertos, sem revisão em 2026-12): ValveSoftware/gamescope#2134 e
+#2567, com a mesma mudança. Quando entrar numa versão, apagar este arquivo.
+
+diff --git a/src/wlserver.cpp b/src/wlserver.cpp
+index b0a7fdf..974cefc 100644
+--- a/src/wlserver.cpp
++++ b/src/wlserver.cpp
+@@ -3664,11 +3664,24 @@ void wlserver_mousewarp( double x, double y, uint32_t time, bool bSynthetic )
+ {
+ 	assert( wlserver_is_lock_held() );
+ 
++	double flOldX = wlserver.mouse_surface_cursorx;
++	double flOldY = wlserver.mouse_surface_cursory;
++
+ 	wlserver.mouse_surface_cursorx = x;
+ 	wlserver.mouse_surface_cursory = y;
+ 
+ 	wlserver_clampcursor();
+ 
++	// Real pointer motion (nested backend, touch): also send relative motion in
++	// the same frame, like other compositors do. Xwayland only routes absolute
++	// motion through its relative-pointer device when a relative_motion arrives
++	// with it; without one, motion goes through xwayland-pointer while scroll
++	// always goes through xwayland-relative-pointer, so every motion/scroll
++	// change is an XI2 SlaveSwitch and Chromium/CEF (Steam) drops the first
++	// wheel step after each switch.
++	if ( !bSynthetic )
++		wlserver_perform_rel_pointer_motion( wlserver.mouse_surface_cursorx - flOldX, wlserver.mouse_surface_cursory - flOldY );
++
+ 	wlserver.ulLastMovedCursorTime = get_time_in_nanos();
+ 	if ( !bSynthetic )
+ 		wlserver.bCursorHidden = !wlserver.bCursorHasImage;

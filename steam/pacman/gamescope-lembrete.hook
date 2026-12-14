@@ -1,5 +1,5 @@
 # Avisa, depois de atualizar o gamescope, que as peças compiladas por nós
-# precisam acompanhar (gamescope com patch GBM e camada WSI de 32 bits).
+# precisam acompanhar (gamescope com os nossos patches e camada WSI de 32 bits).
 # Só imprime o aviso: compilar como root dentro do pacman não é uma boa ideia.
 #
 # Instalar:
