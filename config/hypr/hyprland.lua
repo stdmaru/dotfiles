@@ -38,6 +38,7 @@ local monitor_configs = {
         transform = 1,
         bitdepth = 8,
         cm = "srgb",
+        vrr = 2, -- VRR só em tela cheia (gamescope/jogos); a área de trabalho fica fixa
     },
     {
         output   = "HDMI-A-1",
@@ -46,6 +47,7 @@ local monitor_configs = {
         disabled = true,
         bitdepth = 8,
         cm = "srgb",
+        vrr = 2, -- VRR só em tela cheia (gamescope/jogos); a área de trabalho fica fixa
     },
     {
         output   = "DP-2",
@@ -54,11 +56,71 @@ local monitor_configs = {
         scale    = "1",
         bitdepth = 8,
         cm = "srgb",
+        vrr = 2, -- VRR só em tela cheia (gamescope/jogos); a área de trabalho fica fixa
     },
 }
 
 for _, cfg in ipairs(monitor_configs) do
     hl.monitor(cfg)
+end
+
+-- Steam no gamescope (~/steamos/steam.sh). O script chama, via hyprctl eval:
+--   steam_gamescope_start("DP-2")      antes de abrir o gamescope
+--   steam_gamescope_start("HDMI-A-1")  idem, no modo TV: liga a TV no modo dela
+--   steam_gamescope_stop()             quando o gamescope fecha
+-- A janela do gamescope abre em tela cheia no monitor escolhido; a TV volta a
+-- ficar desligada (como no monitor_configs) ao fechar.
+local function monitor_config(output)
+    for _, cfg in ipairs(monitor_configs) do
+        if cfg.output == output then
+            return cfg
+        end
+    end
+end
+
+local steam_gamescope_rules = {}
+local steam_gamescope_enabled_output = nil
+
+for _, cfg in ipairs(monitor_configs) do
+    steam_gamescope_rules[cfg.output] = hl.window_rule({
+        name       = "steam-gamescope-" .. cfg.output,
+        enabled    = false,
+        match      = { class = "^gamescope$" },
+        monitor    = cfg.output,
+        fullscreen = true,
+    })
+end
+
+function steam_gamescope_start(output)
+    local cfg = monitor_config(output)
+    if not cfg then
+        return "monitor desconhecido: " .. tostring(output)
+    end
+    if cfg.disabled then
+        local on = {}
+        for k, v in pairs(cfg) do
+            on[k] = v
+        end
+        on.disabled = false
+        hl.monitor(on)
+        steam_gamescope_enabled_output = output
+    end
+    for name, rule in pairs(steam_gamescope_rules) do
+        rule:set_enabled(name == output)
+    end
+    hl.dispatch(hl.dsp.focus({ monitor = output }))
+    return "ok"
+end
+
+function steam_gamescope_stop()
+    for _, rule in pairs(steam_gamescope_rules) do
+        rule:set_enabled(false)
+    end
+    if steam_gamescope_enabled_output then
+        hl.monitor(monitor_config(steam_gamescope_enabled_output))
+        steam_gamescope_enabled_output = nil
+    end
+    return "ok"
 end
 
 -- Lê workspacesMax e primaryScreen das preferências do Quickshell para manter
@@ -191,9 +253,17 @@ hl.on("hyprland.start", function ()
    end
    hl.exec_cmd("/usr/bin/gnome-keyring-daemon --start --components=pkcs11,secrets,ssh,gpg")
 
-   hl.exec_cmd("steam -silent")
-   hl.exec_cmd("netbird-ui")
-   hl.exec_cmd("discord --start-minimized")
+   -- Apps com ícone na bandeja só se registram uma vez ao iniciar (o Electron
+   -- não tenta de novo). Espera o Quickshell assumir o StatusNotifierWatcher
+   -- no D-Bus (até ~30s) antes de abri-los, senão o ícone nunca aparece.
+   local function exec_tray(cmd)
+      hl.exec_cmd("sh -c 'for i in $(seq 60); do "
+         .. "busctl --user status org.kde.StatusNotifierWatcher >/dev/null 2>&1 && break; "
+         .. "sleep 0.5; done; exec " .. cmd .. "'")
+   end
+   exec_tray("steam -silent -steamos3 -steampal -steamdeck -pipewire-dmabuf")
+   exec_tray("netbird-ui")
+   exec_tray("discord --start-minimized")
 end)
 
 
@@ -367,6 +437,37 @@ hl.config({
         disable_hyprland_logo   = true, -- If true disables the random hyprland logo / anime girl background. :(
     },
 })
+
+-- Sem HDR automático. Por padrão (1) o Hyprland põe o monitor em HDR quando
+-- uma janela em tela cheia pede HDR. O gamescope com --backend wayland (o
+-- "auto" dentro do Hyprland) repassa a imagem do jogo com a descrição de cor
+-- dele, e jogos como Castlevania: Belmont's Curse pedem HDR10: o monitor
+-- mudava para HDR. Com --backend sdl o gamescope compõe e converte para SDR.
+hl.config({
+    render = {
+        cm_auto_hdr = 0,
+    },
+})
+
+-- Cursor some após 2s parado só com o gamescope em foco. Com o backend
+-- wayland quem desenha o cursor é o Hyprland, e o --hide-cursor-delay do
+-- gamescope não o esconde; o inactive_timeout é global, então liga e desliga
+-- conforme a janela ativa.
+local GAMESCOPE_CURSOR_TIMEOUT = 2
+
+-- O evento traz a janela que ganhou o foco.
+local function update_cursor_timeout(window)
+    window = window or hl.get_active_window()
+    local class = window and window.class or ""
+    hl.config({
+        cursor = {
+            inactive_timeout = class:find("^gamescope") and GAMESCOPE_CURSOR_TIMEOUT or 0,
+        },
+    })
+end
+
+hl.on("window.active", update_cursor_timeout)
+update_cursor_timeout()
 
 
 ---------------
