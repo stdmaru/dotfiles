@@ -16,8 +16,9 @@ Singleton {
     readonly property bool enabled: Config.launcher_steam
     readonly property string script: Quickshell.shellDir + "/scripts/steam-library.py"
 
-    // { appid, name, installed, lastPlayed (ms), playtime (min), size, icon,
-    //   cover, header, hero, logo, download: { status, update, done, total } | null,
+    // { appid, name, installed, lastPlayed (ms), installedAt (ms), playtime (min), size, icon,
+    //   cover, header, hero, logo,
+    //   download: { status, update, done, total, rate (bytes/s da rede) | null } | null,
     //   achievements: { unlocked, total } | null }
     property var games: []
     readonly property var byAppId: {
@@ -177,12 +178,22 @@ Singleton {
 
     // --- Formatação -------------------------------------------------------
 
+    // Como a Steam: múltiplos de 1024 com os nomes "KB", "MB", "GB"
+    // (9.352.451.312 bytes = "8,7 GB", como na tela de downloads dela).
     function formatBytes(bytes: real): string {
-        if (bytes >= 1e9)
-            return `${(bytes / 1e9).toLocaleString(Qt.locale("pt_BR"), "f", 1)} GB`
-        if (bytes >= 1e6)
-            return `${Math.round(bytes / 1e6)} MB`
-        return `${Math.round(bytes / 1e3)} KB`
+        const locale = Qt.locale("pt_BR")
+        if (bytes >= 1024 ** 3)
+            return `${(bytes / 1024 ** 3).toLocaleString(locale, "f", 1)} GB`
+        if (bytes >= 1024 ** 2)
+            return `${Math.round(bytes / 1024 ** 2)} MB`
+        return `${Math.round(bytes / 1024)} KB`
+    }
+
+    // Velocidade de rede sempre em MB/s (bytes, não bits, na mesma conta de
+    // formatBytes): "0,4 MB/s", "18 MB/s".
+    function formatRate(bytesPerSecond: real): string {
+        const megabytes = bytesPerSecond / 1024 ** 2
+        return `${megabytes.toLocaleString(Qt.locale("pt_BR"), "f", megabytes < 10 ? 1 : 0)} MB/s`
     }
 
     function formatPlaytime(minutes: int): string {
@@ -210,7 +221,9 @@ Singleton {
         const progress = root.downloadProgress(download)
         if (progress < 0)
             return verb
-        return `${verb} · ${Math.floor(progress * 100)}% · ${root.formatBytes(download.done)} de ${root.formatBytes(download.total)}`
+        const text = `${verb} · ${Math.floor(progress * 100)}% · ${root.formatBytes(download.done)} de ${root.formatBytes(download.total)}`
+        return download.status === "running" && download.rate !== null && download.rate !== undefined
+            ? `${text} · ${root.formatRate(download.rate)}` : text
     }
 
     // --- Acompanhamento de downloads ---------------------------------------
@@ -218,7 +231,6 @@ Singleton {
     // Ciclos restantes de verificação depois de pedir uma instalação.
     property int watchTicks: 0
     property var previousDownloads: ({})
-
     Timer {
         id: poll
         interval: 2000
@@ -229,6 +241,28 @@ Singleton {
                 root.watchTicks--
             root.refresh()
         }
+    }
+
+    // A Steam registra no content_log cada download que entra na fila, começa,
+    // pausa ou termina: observar o arquivo (inotify, sem lê-lo) faz o widget
+    // reagir na hora, inclusive a downloads iniciados pela própria Steam, sem
+    // precisar varrer a biblioteca o tempo todo. Durante um download o poll
+    // já cobre, e o log muda sem parar: aí as mudanças são ignoradas.
+    FileView {
+        path: root.enabled ? Quickshell.env("HOME") + "/.steam/steam/logs/content_log.txt" : ""
+        preload: false
+        watchChanges: true
+        printErrors: false
+        onFileChanged: {
+            if (root.downloads.length === 0 && !logDebounce.running)
+                logDebounce.start()
+        }
+    }
+
+    Timer {
+        id: logDebounce
+        interval: 400
+        onTriggered: root.refresh()
     }
 
     // Avisa quando um download termina.

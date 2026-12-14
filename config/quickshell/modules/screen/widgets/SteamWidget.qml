@@ -18,9 +18,20 @@ Item {
   property bool shown: true
   onShownChanged: if (shown) Steam.refresh()
 
+  // Como na Steam: downloads primeiro, depois pelo mais recente entre jogar
+  // e instalar (um jogo recém-instalado vem à frente, mesmo nunca jogado).
+  function recency(game: var): real {
+    return Math.max(game.lastPlayed, game.installedAt ?? 0)
+  }
+
+  // Última sessão, ou "nunca jogado".
+  function lastSession(game: var): string {
+    return (game?.lastPlayed ?? 0) > 0 ? root.since(game.lastPlayed) : "nunca jogado"
+  }
+
   readonly property var recent: Steam.games
-    .filter(game => game.installed && game.lastPlayed > 0 || game.download)
-    .sort((a, b) => (b.download ? 1 : 0) - (a.download ? 1 : 0) || b.lastPlayed - a.lastPlayed)
+    .filter(game => game.installed && root.recency(game) > 0 || game.download)
+    .sort((a, b) => (b.download ? 1 : 0) - (a.download ? 1 : 0) || root.recency(b) - root.recency(a))
     .slice(0, 4)
   readonly property var featured: recent[0] ?? null
   readonly property var others: recent.slice(1)
@@ -211,7 +222,8 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             text: featuredBox.isRunning ? "JOGANDO AGORA"
               : featuredBox.game?.download ? "DOWNLOAD"
-              : "CONTINUAR JOGANDO"
+              : (featuredBox.game?.lastPlayed ?? 0) > 0 ? "CONTINUAR JOGANDO"
+              : "COMEÇAR A JOGAR"
             color: featuredBox.isRunning ? Theme.green : Theme.subtext0
             font.family: Theme.font_ui
             font.pixelSize: 9
@@ -277,7 +289,7 @@ Item {
 
         Item {
           width: Math.min(parent.width, 300)
-          height: 86
+          height: 96
 
           Image {
             id: logo
@@ -289,7 +301,10 @@ Item {
             fillMode: Image.PreserveAspectFit
             horizontalAlignment: Image.AlignLeft
             verticalAlignment: Image.AlignBottom
-            sourceSize.width: 520
+            // Decodifica já no tamanho da caixa: o logo (640×360) cabe pela
+            // altura e reduzir ~3× na GPU deixa a borda serrilhada. Nada de
+            // mipmap nem layer.smooth: já em 1:1, os dois só borram o logo.
+            sourceSize: Qt.size(width, height)
             asynchronous: true
             visible: status === Image.Ready
 
@@ -323,7 +338,7 @@ Item {
             visible: !featuredBox.game?.download
             glyph: ""
             text: featuredBox.isRunning ? "aberto agora"
-              : root.since(featuredBox.game?.lastPlayed ?? 0)
+              : root.lastSession(featuredBox.game)
           }
 
           Meta {
@@ -603,7 +618,7 @@ Item {
         const game = tile.modelData
         const when = tile.isRunning ? `<font color="${Theme.green}">jogando agora</font>`
           : game.download ? Steam.downloadText(game.download).split(" · ")[0]
-          : root.since(game.lastPlayed)
+          : root.lastSession(game)
         return game.playtime > 0 ? `${when} · ${root.hours(game.playtime)}` : when
       }
       color: Theme.wallpaperText
