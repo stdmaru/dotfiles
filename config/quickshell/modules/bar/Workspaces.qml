@@ -50,7 +50,7 @@ Row {
         for (let id = root.startId; id <= root.endId; id++) {
             const ws = root.workspaceMap[id]
             // Minimizadas também contam: a área continua acessível pela barra.
-            if ((ws && !root.isWorkspaceEmpty(ws)) || id === activeId || Hypr.hasMinimizedOn(id))
+            if (!root.isWorkspaceEmpty(ws, id) || id === activeId || Hypr.hasMinimizedOn(id))
                 ids.push(id)
         }
         return ids
@@ -62,7 +62,24 @@ Row {
         Hypr.focusWorkspace(id)
     }
 
-    function isWorkspaceEmpty(ws) {
+    // IDs com janelas segundo a lista global de toplevels. Cobre o caso em
+    // que o Quickshell recebe "openwindow" antes de conhecer a workspace
+    // (aviso "not previously tracked"): a janela entra em Hyprland.toplevels,
+    // mas nunca em ws.toplevels, e a área pareceria vazia.
+    readonly property var occupiedIds: {
+        const ids = ({})
+        for (const toplevel of Hyprland.toplevels.values) {
+            const id = toplevel.workspace?.id ?? toplevel.lastIpcObject?.workspace?.id
+            if (id !== undefined && id !== null)
+                ids[id] = true
+        }
+        return ids
+    }
+
+    function isWorkspaceEmpty(ws, id) {
+        const wsId = id ?? ws?.id
+        if (wsId !== undefined && root.occupiedIds[wsId])
+            return false
         return !ws
             || !ws.toplevels
             || ws.toplevels.values.length === 0
@@ -79,11 +96,31 @@ Row {
     function existsEmptyWorkspace() {
         for (let id = root.startId; id <= root.endId; id++) {
             const ws = root.workspaceMap[id]
-            if (ws && root.isWorkspaceEmpty(ws))
+            if (ws && root.isWorkspaceEmpty(ws, id))
                 return true
         }
         return false
     }
+
+    // Reconsulta as janelas quando a associação janela/workspace pode ter
+    // ficado para trás, preenchendo lastIpcObject.workspace.
+    Timer {
+        id: toplevelRefresh
+        interval: 80
+        onTriggered: Hyprland.refreshToplevels()
+    }
+
+    Connections {
+        target: Hyprland
+        function onRawEvent(event: HyprlandEvent): void {
+            const name = event.name
+            if (name === "openwindow" || name === "movewindowv2"
+                    || name === "createworkspacev2" || name === "closewindow")
+                toplevelRefresh.restart()
+        }
+    }
+
+    Component.onCompleted: toplevelRefresh.restart()
 
     // WORKSPACES
     // No modo "mostrar todas", o modelo é o inteiro maxWorkspaces: os botões
@@ -112,7 +149,7 @@ Row {
 
             text: Screens.workspaceLabel(wsId)
             // Workspaces sem janelas ficam esmaecidas.
-            opacity: active || !root.isWorkspaceEmpty(ws) || Hypr.hasMinimizedOn(wsId) ? 1 : 0.45
+            opacity: active || !root.isWorkspaceEmpty(ws, wsId) || Hypr.hasMinimizedOn(wsId) ? 1 : 0.45
             active: root.activeWorkspaceId === wsId
             onClicked: {
                 if (Hyprland.focusedWorkspace?.id !== wsId)
