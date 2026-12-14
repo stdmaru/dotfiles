@@ -41,10 +41,16 @@ Singleton {
     // Dispositivo da conexão principal (ex.: enp9s0, wlan0).
     property string activeDevice: ""
 
-    // Acesso à internet, segundo a verificação do NetworkManager:
-    // full, limited (rede sem internet), portal (login pendente), none ou
-    // unknown (verificação desligada ou ainda não feita).
+    // Acesso à internet: full, limited (rede sem internet), portal (login
+    // pendente), none ou unknown (ainda não verificado).
+    //
+    // Vem da nossa própria sonda (scripts/connectivity-check.sh), que faz
+    // uma requisição HTTP real a cada poucos segundos. O estado do
+    // NetworkManager só é usado até a primeira sonda: ele só reverifica a
+    // cada 5 minutos, e por isso seguia dizendo "full" com a internet caída.
     property string connectivity: "unknown"
+    property bool probedConnectivity: false
+    readonly property string connectivityScript: Quickshell.shellDir + "/scripts/connectivity-check.sh"
     readonly property bool internet: connectivity === "full"
     property bool checkingConnectivity: false
     readonly property string connectivityLabel: !online ? "Desconectado"
@@ -131,12 +137,25 @@ Singleton {
         connectivityPoll.running = true
     }
 
-    // Pede ao NetworkManager uma verificação nova de acesso à internet.
+    // Verifica agora o acesso à internet (clique na pílula de estado).
     function checkConnectivity(): void {
-        if (connectivityCheck.running)
-            return
         root.checkingConnectivity = true
-        connectivityCheck.running = true
+        root.probeConnectivity()
+    }
+
+    // Dispara a sonda; se uma já está rodando, roda outra ao terminar, para
+    // que uma mudança no meio da sonda não fique sem verificação.
+    function probeConnectivity(): void {
+        if (!root.online) {
+            root.connectivity = "none"
+            root.checkingConnectivity = false
+            return
+        }
+        if (connectivityProbe.running) {
+            connectivityProbe.again = true
+            return
+        }
+        connectivityProbe.running = true
     }
 
     function parseConnectivity(text): string {
@@ -564,7 +583,36 @@ Singleton {
     Timer {
         id: refreshDebounce
         interval: 400
-        onTriggered: root.refresh()
+        onTriggered: {
+            root.refresh()
+            // Mudanças de rota/endereço demoram um pouco para valer.
+            connectivitySettle.restart()
+        }
+    }
+
+    Timer {
+        id: connectivitySettle
+        interval: 1500
+        onTriggered: root.probeConnectivity()
+    }
+
+    onOnlineChanged: {
+        root.probedConnectivity = false
+        if (root.online) {
+            root.connectivity = "unknown"
+            connectivitySettle.restart()
+        } else {
+            root.connectivity = "none"
+        }
+    }
+
+    // Sonda periódica: a cada 10 s com internet e a cada 3 s sem, para que
+    // a volta também apareça logo.
+    Timer {
+        running: root.online
+        repeat: true
+        interval: root.connectivity === "full" ? 10000 : 3000
+        onTriggered: root.probeConnectivity()
     }
 
     // Rede de segurança caso o monitor morra ou perca algum evento.
@@ -644,7 +692,7 @@ Singleton {
                 const wifiLine = connections.find(fields => fields[2] === "802-11-wireless")
                 const wiredLine = connections.find(fields => fields[2] === "802-3-ethernet")
                 const activeLine = wiredLine ?? wifiLine
-                root.connectionKind = wiredLine ? "Ethernet" : wifiLine ? "Wi-Fi" : ""
+                root.connectionKind = wiredLine ? "Com fio" : wifiLine ? "Wi-Fi" : ""
                 const device = activeLine ? (activeLine[3] ?? "") : ""
                 if (device !== root.activeDevice) {
                     root.activeDevice = device
@@ -721,20 +769,42 @@ Singleton {
         environment: ({ LANG: "C", LC_ALL: "C" })
         stdout: StdioCollector {
             onStreamFinished: {
-                if (!connectivityCheck.running)
+                if (!root.probedConnectivity && root.online)
                     root.connectivity = root.parseConnectivity(text)
             }
         }
     }
 
     Process {
-        id: connectivityCheck
-        command: ["nmcli", "networking", "connectivity", "check"]
+        id: connectivityProbe
+        property bool again: false
+        command: ["sh", root.connectivityScript]
         environment: ({ LANG: "C", LC_ALL: "C" })
         stdout: StdioCollector {
-            onStreamFinished: root.connectivity = root.parseConnectivity(text)
+            onStreamFinished: {
+                const result = root.parseConnectivity(text)
+                // Resultado de uma sonda que começou antes de cair a
+                // conexão não vale mais.
+                if (root.online && result !== "unknown") {
+                    root.connectivity = result
+                    root.probedConnectivity = true
+                }
+            }
         }
-        onExited: root.checkingConnectivity = false
+        onExited: {
+            if (connectivityProbe.again) {
+                connectivityProbe.again = false
+                connectivityRerun.restart()
+            } else {
+                root.checkingConnectivity = false
+            }
+        }
+    }
+
+    Timer {
+        id: connectivityRerun
+        interval: 100
+        onTriggered: root.probeConnectivity()
     }
 
     Process {

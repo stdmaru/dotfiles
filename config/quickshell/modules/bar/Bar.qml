@@ -404,7 +404,10 @@ Rectangle {
                   selected: menuButtons.openButton === networkButton
                   glyph: !Network.online ? "\udb80\ude02"
                     : Network.connectionKind === "Wi-Fi" ? "\udb81\udda9" : "\udb80\ude00"
-                  glyphColor: Network.online ? Theme.textStrong : Theme.overlay1
+                  glyphColor: !Network.online ? Theme.overlay1
+                    : Network.connectivity === "portal" ? Theme.yellow
+                    : Network.connectivity === "limited" || Network.connectivity === "none" ? Theme.red
+                    : Theme.textStrong
                   tooltip: !Network.online ? "Rede (desconectado)"
                     : `Rede (${Network.activeConnection} · ${Network.connectivityLabel.toLowerCase()})`
                   onClicked: systemMenuLoader.item?.toggle("network")

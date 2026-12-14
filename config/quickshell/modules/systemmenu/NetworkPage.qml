@@ -48,7 +48,7 @@ Column {
             height: 36
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
-            text: Network.connectionKind === "Ethernet" ? "󰈀"
+            text: Network.connectionKind === "Com fio" ? "󰈀"
                 : Network.connectionKind === "Wi-Fi" ? "" : "󰈂"
             color: Network.online ? Theme.blue : Theme.overlay0
             font.family: Theme.font_nerd
@@ -215,7 +215,7 @@ Column {
         readonly property var rows: {
             const rows = []
             const device = [Network.activeDevice]
-            if (Network.connectionKind === "Ethernet" && Network.linkSpeed > 0)
+            if (Network.connectionKind === "Com fio" && Network.linkSpeed > 0)
                 device.push(Network.linkSpeed >= 1000
                     ? `${(Network.linkSpeed / 1000).toString().replace(".", ",")} Gb/s`
                     : `${Network.linkSpeed} Mb/s`)
